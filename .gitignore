@@ -1,0 +1,35 @@
+# Virtual Environments
+venv_pytorch/
+venv/
+.venv/
+env/
+.env/
+
+# Documentation (Explicitly excluded by user)
+docs/
+
+# Reference Literature / Non-code papers
+reference_papers/
+
+# Python caching and compiled bytecode
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Tests and Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Benchmark generated outputs (keeping scripts)
+benchmarks/results/*.png
+benchmarks/results/*.json

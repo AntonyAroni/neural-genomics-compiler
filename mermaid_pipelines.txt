@@ -1,0 +1,127 @@
+========== DIAGRAMA 1: PIPELINE GENERAL (MACRO ARCHITECTURE) ==========
+Copia desde la linea "graph TD" hasta el final de este bloque.
+
+graph TD
+    classDef compileTime fill:#e3f2fd,stroke:#1565c0,stroke-width:2px;
+    classDef runtime fill:#fff3e0,stroke:#f57c00,stroke-width:2px;
+    classDef data fill:#e8f5e9,stroke:#388e3c,stroke-width:2px;
+
+    subgraph Compile-Time Execution Environment
+        A([Source Code .compseq]) --> B[Frontend Compiler]
+        B -->|Abstract Syntax Tree| C[Middle-End Optimizer]
+        C -->|Intermediate Representation| D[Backend CodeGen]
+    end
+    
+    subgraph Neural Inference Runtime
+        D -.->|Generated Executable & JIT Kernels| E[Neural Engine]
+        F[(Massive Genomic FASTA)] -.->|Streamed Batch Buffers| E
+        E --> G([Biological Predictions & Biomarkers])
+    end
+    
+    class A,B,C,D compileTime;
+    class E,G runtime;
+    class F data;
+
+
+========== DIAGRAMA 2: FRONTEND COMPILATION (MICRO) ==========
+Copia desde la linea "graph TD" hasta el final de este bloque.
+
+graph TD
+    classDef process fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
+    classDef memory fill:#fce4ec,stroke:#c2185b,stroke-width:2px;
+    classDef data fill:#e8f5e9,stroke:#388e3c,stroke-width:2px;
+    
+    A([DSL Input]) -->|Character Stream| B[Lexical Analyzer]
+    A2[(Genomic Data)] -->|I/O Chunks| C1[BPE Worker Thread 1]
+    class C1 process;
+    A2 -->|I/O Chunks| C2[BPE Worker Thread 2]
+    class C2 process;
+    A2 -->|I/O Chunks| Cn[BPE Worker Thread N]
+    class Cn process;
+    
+    subgraph Parallel BPE Tokenization
+        C1
+        C2
+        Cn
+    end
+    
+    C1 -->|Mutex Sync| D[Token Aggregator]
+    C2 -->|Mutex Sync| D
+    Cn -->|Mutex Sync| D
+    
+    D -->|Compressed Integer Array| E[(VRAM / RAM Buffer)]
+    class E memory;
+    
+    B -->|Token Stream| F[Parser]
+    F -->|AST Construction| G[Semantic Analyzer]
+    G -->|Type Checking| H([Intermediate Representation])
+    
+
+========== DIAGRAMA 3: MIDDLE-END & BACKEND (MICRO) ==========
+Copia desde la linea "graph TD" hasta el final de este bloque.
+
+graph TD
+    classDef gpu fill:#e8f5e9,stroke:#388e3c,stroke-width:2px;
+    classDef cpu fill:#fff3e0,stroke:#f57c00,stroke-width:2px;
+    classDef sync fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px;
+    
+    A([IR Data]) --> B[Data-Flow Analyzer]
+    
+    B -->|Task Dispatch| C1
+    B -->|Task Dispatch| C2
+    B -->|Task Dispatch| C3
+    
+    subgraph GPU_Anti_Diagonal_Parallelization ["GPU Anti-Diagonal Parallelization (Smith-Waterman)"]
+        C1[Thread Block 0: Compute Diag K]
+        C2[Thread Block 1: Compute Diag K]
+        C3[Thread Block N: Compute Diag K]
+    end
+    
+    C1 -->|__syncthreads| D[Scoring Matrix H]
+    C2 -->|__syncthreads| D
+    C3 -->|__syncthreads| D
+    
+    D -->|Parallel Reduction| E[Max Score Extraction]
+    
+    E --> F[PTDQ Quantization Pass]
+    E --> G[Triton Fusion Optimizer]
+    
+    F -.->|INT8 Sub-graph| H([CPU CodeGen])
+    G -.->|FP16 Fused Kernels| I([GPU CodeGen])
+
+    class C1,C2,C3 gpu;
+    class D sync;
+    class E cpu;
+
+========== DIAGRAMA 4: NEURAL ENGINE RUNTIME (MICRO) ==========
+Copia desde la linea "graph TD" hasta el final de este bloque.
+
+graph TD
+    classDef tensor fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
+    classDef dense fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px;
+    
+    A([BPE Token Embeddings]) --> B[Positional Encoding Injection]
+    B --> C[Self-Attention Mechanism]
+    
+    C --> Q1
+    C --> Q2
+    C --> Qn
+    
+    subgraph Multi-Head Attention Parallel Execution
+        Q1[Head 1: Q,K,V MatMul]:::tensor
+        Q2[Head 2: Q,K,V MatMul]:::tensor
+        Qn[Head N: Q,K,V MatMul]:::tensor
+    end
+    
+    Q1 -->|Attention Weights| D[Vector Concatenation]
+    Q2 -->|Attention Weights| D
+    Qn -->|Attention Weights| D
+    
+    D --> E[LayerNorm & Residual Connection]
+    E --> F[Feed Forward Network]
+    
+    F --> G[Context Fusion]:::dense
+    H([Bio-Metrics: GC, SW, NW]) -.->|Feature Injection| G
+    
+    G --> I[Classifier MLP]:::dense
+    I --> J([Sigmoid Output / Binary Classification])
