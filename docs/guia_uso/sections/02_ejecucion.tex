@@ -1,0 +1,32 @@
+\section{Ejecución del Compilador}
+
+El flujo principal de compilación y evaluación biológica se realiza ejecutando el script núcleo \texttt{compseq\_compiler.py} pasándole como argumento un archivo con extensión \texttt{.compseq}.
+
+\subsection{Paso a Paso del Compilador}
+\begin{enumerate}
+    \item \textbf{Activar el entorno virtual:} Antes de ejecutar el código, asegúrese de estar dentro del entorno aislado de PyTorch.
+    \begin{lstlisting}[language=bash]
+source venv_pytorch/bin/activate
+    \end{lstlisting}
+    
+    \item \textbf{Ejecutar el pipeline:} Lance el compilador sobre su archivo declarativo.
+    \begin{lstlisting}[language=bash]
+python compseq_compiler.py experimento.compseq
+    \end{lstlisting}
+    
+    \item \textbf{Monitorear la salida:} El motor compilará el código y mostrará en la terminal el progreso de las fases (Lexer, Parser, Alineamientos SW/NW en GPU, y finalmente la predicción optimizada del Transformer).
+\end{enumerate}
+
+\subsection{Ejecución de Pruebas Unitarias (Tests)}
+El proyecto cuenta con una suite de pruebas unitarias exhaustiva para validar los componentes internos del compilador (Lexer, Parser, AST, Generación de Código). Para ejecutar todas las pruebas, utilice la herramienta \texttt{pytest} (estando dentro del entorno virtual) en el directorio raíz:
+\begin{lstlisting}[language=bash]
+pytest test/
+\end{lstlisting}
+Esto ejecutará automáticamente archivos como \texttt{test\_lexer.py}, \texttt{test\_parser.py} y generará un reporte de los tests pasados.
+
+\subsection{Ejecución del Benchmark Biológico en \textit{E. coli}}
+Para reproducir las métricas de rendimiento y ablación arquitectónica del artículo científico con el conjunto de datos genómico real (extracción completa de 8,000 ORFs y secuencias no codificantes de \textit{Escherichia coli}), ejecute el script de benchmarking principal:
+\begin{lstlisting}[language=bash]
+python benchmark_biology.py
+\end{lstlisting}
+\textbf{Nota:} Este proceso requerirá acceso a GPU (NVIDIA RTX recomendada) para compilar en JIT el modelo Transformer Híbrido. Una vez finalizado el entrenamiento (15 épocas) y la evaluación, los resultados de latencia y F1-Score se exportarán automáticamente en formato JSON dentro de la carpeta \texttt{benchmarks/results/}.

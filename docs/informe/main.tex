@@ -1,0 +1,32 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+\geometry{a4paper, margin=1in}
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection}{1em}{}[{\titlerule[0.8pt]}]
+
+\title{Compilador de Alto Rendimiento para Bioinformática y Deep Learning Genómico}
+\author{Antony Aroni}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+\input{sections/01_introduccion.tex}
+\input{sections/02_estado_arte.tex}
+\input{sections/03_propuesta.tex}
+\input{sections/04_pipeline.tex}
+\input{sections/05_pruebas.tex}
+\input{sections/06_conclusion.tex}
+
+\end{document}

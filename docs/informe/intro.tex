@@ -1,0 +1,55 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\geometry{a4paper, margin=1in}
+
+\definecolor{codegray}{gray}{0.9}
+\lstset{
+    backgroundcolor=\color{codegray},
+    basicstyle=\ttfamily\small,
+    breaklines=true
+}
+
+\title{Manual de Ejecución: Neural Tokenizer Compiler}
+\author{Antony Aroni}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Requisitos del Sistema}
+Para ejecutar el pipeline completo del compilador con aceleración por hardware, se requiere un entorno con soporte de GPU y \textbf{PyTorch} compilado con CUDA, además de \textbf{NumPy}.
+
+\section{Pasos de Ejecución}
+
+\subsection{1. Activación del Entorno Virtual}
+El proyecto utiliza un entorno virtual local configurado con las librerías nativas. Para cargar este entorno, ejecute en la terminal desde la raíz del proyecto:
+\begin{lstlisting}[language=bash]
+source venv_pytorch/bin/activate
+\end{lstlisting}
+
+\subsection{2. Pruebas Modulares (Test-Driven)}
+El framework permite ejecutar y validar la correcta arquitectura de cada fase del compilador de manera aislada. Utilice la carpeta \texttt{test/} para ejecutar cualquiera de las fases:
+\begin{itemize}
+    \item \textbf{Fase 1 (Scanner BPE):} \texttt{python test/test\_lexer.py}
+    \item \textbf{Fase 2 (Parser AST):} \texttt{python test/test\_parser.py}
+    \item \textbf{Fase 3 (Validador Semántico):} \texttt{python test/test\_semantic.py}
+    \item \textbf{Fase 4 (Generación de Tensores IR):} \texttt{python test/test\_ir.py}
+    \item \textbf{Fase 5 (Cuantización y Optimización):} \texttt{python test/test\_optimizer.py}
+\end{itemize}
+
+\subsection{3. Inferencia y Flujo Neuronal Completo}
+Para compilar una secuencia genómica pasando por las 6 fases y delegando la carga a la VRAM de la GPU para que una Red Neuronal Convolucional 1D devuelva la clasificación final, ejecute:
+\begin{lstlisting}[language=bash]
+python test/test_code_generator.py
+\end{lstlisting}
+
+La consola confirmará el uso del \textit{device: cuda} y desplegará la probabilidad final procesada a nivel de tensor neuronal.
+
+\end{document}

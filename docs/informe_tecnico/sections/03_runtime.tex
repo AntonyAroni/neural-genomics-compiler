@@ -1,0 +1,16 @@
+\section{Runtime: Motor de Inferencia Neuronal}
+
+La capa de tiempo de ejecución es el destino final de la carga útil del compilador.
+
+\subsection{Archivos del Modelo}
+\begin{itemize}
+    \item \textbf{\texttt{models/attention\_blocks.py}:} Define \texttt{GenomicSelfAttention}, un bloque de PyTorch que utiliza \texttt{nn.MultiheadAttention} para rastrear epistasis (relaciones funcionales a larga distancia) a lo largo de todo el genoma.
+    \item \textbf{\texttt{models/nucleic\_transformer.py}:} Define la red neuronal híbrida definitiva. Combina \texttt{nn.Conv1d} (convolución local para extracción rápida de motivos) y atención global.
+\end{itemize}
+
+\subsection{\texttt{inference\_engine.py}}
+Contiene \texttt{NeuralInferenceEngine}, encargado de inyectar los tensores numéricos en el modelo. Destacan dos tecnologías de compilación \textit{Just-In-Time}:
+\begin{enumerate}
+    \item \textbf{Modo GPU (TorchDynamo/Triton):} Aplica \texttt{torch.compile()} para fusionar los granos de cálculo en operaciones CUDA nativas. Combina esto con Automatic Mixed Precision (AMP - \texttt{torch.autocast}) para utilizar los \textit{Tensor Cores} del hardware.
+    \item \textbf{Modo CPU (Cuantización Dinámica):} Si se ordenó ejecutar en CPU, utiliza \texttt{torch.ao.quantization} para reducir los pesos del modelo a 8 bits estáticos (PTDQ), maximizando el rendimiento sin requerir hardware paralelo dedicado.
+\end{enumerate}

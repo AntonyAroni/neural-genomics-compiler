@@ -1,0 +1,382 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{url}
+
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+    
+\usepackage{hyperref}
+
+\begin{document}
+
+\title{Enhancing Object Detection Accuracy in Vision Transformers Through Architectural Optimization and Structured Parallelism}
+
+\author{\IEEEauthorblockN{Antony Aroni Jarata}
+\IEEEauthorblockA{\textit{Universidad Nacional de San Agustín de Arequipa}\\
+Arequipa, Perú \\
+aaronij@unsa.edu.pe}
+\thanks{Código: \url{https://github.com/AntonyAroni/enhanced-vit-object-detector}}
+}
+\maketitle
+
+\begin{abstract}
+Object detection remains a core task in computer vision, demanding models that are both accurate and computationally efficient. This work presents a precision-optimized Vision Transformer (ViT) architecture designed to improve object detection performance through two key strategies: architectural refinement and structured parallelism. The proposed model incorporates enhancements in positional encoding, regularization, and attention mechanisms to increase detection accuracy, while also leveraging pipeline and farm parallelism patterns to accelerate training and inference. Evaluated on the Caltech 101 dataset with a focus on aircraft detection, the model achieves a high Intersection over Union (IoU) of 0.92 and demonstrates strong generalization performance. These results highlight the effectiveness of combining model-level improvements with task-parallel execution to achieve both high precision and efficiency in real-time object detection scenarios.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Vision Transformers, Object Detection, Architectural Optimization, Structured Parallelism, IoU, Caltech 101.
+\end{IEEEkeywords}
+
+\section{Introducción}
+La detección de objetos ha evolucionado significativamente desde los métodos basados en características manuales como SURF~\cite{b10} y los clasificadores de ventana deslizante como Viola--Jones~\cite{b11}, hasta los modernos enfoques de aprendizaje profundo. Los detectores basados en regiones (R-CNN, Fast R-CNN, Faster R-CNN)~\cite{b12,b13,b14} y las familias de una sola etapa (YOLO)~\cite{b15} representaron avances fundamentales. Recientemente, los Vision Transformers (ViT)~\cite{b1} han adaptado el paradigma Transformer~\cite{b2} al procesamiento de imágenes mediante la incrustación de parches y el modelado de dependencias globales a través de self-attention, demostrando rendimiento sólido y robustez~\cite{b17,b22}.
+
+Sin embargo, los modelos ViT presentan desafíos computacionales significativos debido a su complejidad arquitectónica. Para abordar esta limitación, proponemos un esquema de paralelismo estructurado que combina patrones de \textit{pipeline} y \textit{farm}~\cite{b5,b18}, complementado con optimizaciones arquitectónicas específicas. Este trabajo contribuye con un modelo ViT optimizado que mejora la precisión en detección de objetos mientras mantiene eficiencia computacional mediante paralelismo híbrido.
+
+\section{Trabajo Relacionado}
+
+\subsection{Transformers para Visión por Computador}
+El trabajo pionero de Dosovitskiy et al.~\cite{b1} introdujo los Vision Transformers, demostrando que la arquitectura Transformer puede superar a las CNN en tareas de clasificación de imágenes cuando se entrena con grandes volúmenes de datos. Posteriormente, Bhojanapalli et al.~\cite{b22} analizaron la robustez de los ViT comparados con las CNN, encontrando ventajas en términos de generalización y resistencia a perturbaciones.
+
+\subsection{Optimizaciones Arquitectónicas}
+Diversos trabajos han explorado refinamientos en componentes específicos de los ViT. Las mejoras en codificaciones posicionales, esquemas de normalización y regularización, y ajustes en los mecanismos de atención han demostrado impactar positivamente el rendimiento sin incrementar significativamente el costo computacional.
+
+\subsection{Paralelismo en Aprendizaje Profundo}
+En el ámbito del paralelismo, Huang et al.~\cite{b5} propusieron GPipe, un esquema de paralelismo de pipeline para entrenar modelos de gran escala. Por otro lado, Aldinucci~\cite{b18} exploró la optimización de esqueletos paralelos para flujos de datos. Más recientemente, Feng~\cite{b19} investigó estrategias de paralelismo de datos basadas en modelos ViT. Nuestro trabajo integra y extiende estas aproximaciones mediante un esquema híbrido adaptado específicamente a detección de objetos.
+
+\section{Método Propuesto}
+
+\subsection{Arquitectura General del Sistema}
+La Figura~\ref{fig_pipeline_overview} presenta una visión general de nuestro sistema de detección de objetos basado en Vision Transformers. Como se muestra en esta figura, el proceso completo sigue un flujo integral que comienza con imágenes de entrada y culmina con la predicción de bounding boxes.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{img/fig.pdf}
+\caption{Arquitectura End-to-end del Detector ViT}
+\label{fig_pipeline_overview}
+\end{figure}
+
+En la Figura~\ref{fig_pipeline_overview} se observa el pipeline completo que incluye: entrada de imágenes con anotaciones, procesamiento mediante el backbone ViT con división en parches, encoding y transformación, y finalmente la salida de coordenadas de bounding boxes. Esta visión general establece el contexto para los pipelines especializados que se detallan a continuación.
+
+\subsection{Pipeline de Entrenamiento con Paralelización}
+La Figura~\ref{fig_pipeline_training} detalla el pipeline especializado en el entrenamiento del modelo, incorporando splits de datos y estrategias de paralelización.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{img/figb.pdf}
+\caption{Pipeline de Entrenamiento con Split de Datos y Paralelización}
+\label{fig_pipeline_training}
+\end{figure}
+
+Como se ilustra en la Figura~\ref{fig_pipeline_training}, este pipeline implementa la división del dataset en conjuntos de entrenamiento (90\%) y validación (10\%), preprocesamiento con redimensionamiento y normalización, y el proceso de entrenamiento con el optimizador AdamW. La figura también muestra la integración del paralelismo farm para el procesamiento concurrente de lotes.
+
+\subsection{Pipeline de Inferencia para Producción}
+La Figura~\ref{fig_pipeline_inference} presenta el pipeline optimizado para inferencia en entornos de producción.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.75\linewidth]{img/figc.pdf}
+\caption{Pipeline de Inferencia para Producción}
+\label{fig_pipeline_inference}
+\end{figure}
+
+En la Figura~\ref{fig_pipeline_inference} se observa el flujo de inferencia que incluye: carga de imágenes, preprocesamiento, ejecución del modelo ViT en modo evaluación, y post-procesamiento para generar las bounding boxes finales. Este pipeline está optimizado para baja latencia y alto throughput, alcanzando un IoU de 0.925 en nuestras evaluaciones.
+
+\subsection{Arquitectura de Paralelización Híbrida}
+La Figura~\ref{fig_pipeline_parallel} describe la arquitectura de paralelización que sustenta nuestro sistema.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.75\linewidth]{img/figd.pdf}
+\caption{Arquitectura de Paralelización Farm + Pipeline}
+\label{fig_pipeline_parallel}
+\end{figure}
+
+Como se detalla en la Figura~\ref{fig_pipeline_parallel}, implementamos una estrategia de paralelización híbrida que combina:
+\begin{itemize}
+\item \textbf{Paralelismo Farm}: Múltiples workers procesando lotes independientes en paralelo
+\item \textbf{Paralelismo Pipeline}: Etapas secuenciales (S1: preprocesamiento; S2: entrenamiento/inferencia; S3: evaluación) operando concurrentemente
+\item \textbf{Distribución Optimizada}: Asignación eficiente de recursos entre CPU y GPU
+\end{itemize}
+
+Esta arquitectura, representada en las Figuras~\ref{fig_pipeline_overview} a~\ref{fig_pipeline_parallel}, permite alcanzar un balance óptimo entre precisión en la detección de objetos y eficiencia computacional, como demuestran los resultados experimentales presentados en la siguiente sección.
+
+\subsection{Función de pérdida y optimización}
+El entrenamiento del modelo propuesto se basa en una combinación de error cuadrático medio y regularización L2, optimizados con el algoritmo AdamW.
+
+\subsubsection{Función de pérdida}
+Para el ajuste de las predicciones, se emplea el \textit{Mean Squared Error} (MSE):
+
+\begin{equation}
+\mathcal{L}_{\text{MSE}} = \frac{1}{N}\sum_{i=1}^N \big(y_i - \hat{y}_i\big)^2
+\label{eq:mse}
+\end{equation}
+
+Adicionalmente, se incorpora regularización L2 para penalizar pesos excesivos:
+
+\begin{equation}
+\mathcal{L}_{\text{reg}} = \lambda \sum_{j} \| w_j \|^2
+\label{eq:l2}
+\end{equation}
+
+donde $\lambda = 10^{-5}$ en nuestras configuraciones. La función de pérdida total queda definida como:
+
+\begin{equation}
+\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{MSE}} + \mathcal{L}_{\text{reg}}
+\label{eq:total_loss}
+\end{equation}
+
+\subsubsection{Optimización con AdamW}
+El algoritmo AdamW combina el cálculo adaptativo de momentos de Adam con un término explícito de decaimiento de pesos. Su actualización se define como:
+
+\begin{align}
+m_t &= \beta_1 m_{t-1} + (1 - \beta_1) g_t \\
+v_t &= \beta_2 v_{t-1} + (1 - \beta_2) g_t^2 \\
+\hat{m}_t &= \frac{m_t}{1 - \beta_1^t}, \quad 
+\hat{v}_t = \frac{v_t}{1 - \beta_2^t} \\
+\theta_{t+1} &= \theta_t - \eta \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} - \eta \, \lambda \, \theta_t
+\end{align}
+
+donde $\eta$ es la tasa de aprendizaje y $\lambda$ el factor de decaimiento de pesos.
+
+\subsubsection{Regularización adicional}
+Se utiliza además \textit{dropout} progresivo en el MLP, aplicado como:
+
+\begin{equation}
+x^{(l)} = \text{Dropout}\Big(f(W^{(l)}x^{(l-1)} + b^{(l)}), p_l \Big)
+\end{equation}
+
+donde $p_l$ varía dinámicamente por capa, incrementándose en las intermedias y reduciéndose en la salida para favorecer la generalización.
+
+
+\section{Implementación y Configuración Experimental}
+
+\subsection{Entorno Experimental}
+Implementamos nuestro sistema usando TensorFlow/Keras 2.13+ en Google Colab con GPUs NVIDIA Tesla T4 (16 GB). El dataset Caltech 101 (categoría airplanes) se divide en 90\% entrenamiento y 10\% validación, con imágenes redimensionadas a $224\times224$ y parches de $32\times32$.
+
+\subsection{Configuración del Modelo}
+La arquitectura ViT configura: tamaño de parche $32\times32$, dimensión de proyección 64, 4 cabezas de atención, 4 capas Transformer, y unidades MLP $[512, 256]$ para transformer blocks y $[2048, 1024, 512, 128, 32]$ para la cabeza de clasificación.
+
+\subsection{Métricas de Evaluación}
+El rendimiento del modelo se cuantifica mediante métricas estándar de detección de objetos y de eficiencia en paralelismo.
+
+\subsubsection{Intersection over Union (IoU)}
+La métrica principal de detección es el \textit{Intersection over Union} (IoU), definida como:
+
+\begin{equation}
+\text{IoU} = \frac{| B_p \cap B_{gt} |}{| B_p \cup B_{gt} |}
+\label{eq:iou}
+\end{equation}
+
+donde $B_p$ representa el \textit{bounding box} predicho y $B_{gt}$ el \textit{ground truth}. Un IoU cercano a 1 indica una alta superposición entre predicción y anotación real.
+
+\subsubsection{Métricas de precisión y recall}
+Complementariamente se reportan métricas clásicas de clasificación:
+
+\begin{equation}
+\text{Precisión} = \frac{TP}{TP + FP}, \quad
+\text{Recall} = \frac{TP}{TP + FN}
+\label{eq:prec_rec}
+\end{equation}
+
+donde $TP$, $FP$ y $FN$ denotan verdaderos positivos, falsos positivos y falsos negativos, respectivamente. El F1-score se calcula como la media armónica de precisión y recall.
+
+\subsubsection{Métricas de paralelismo}
+Para evaluar la eficiencia de nuestro esquema híbrido, se utilizan las métricas de \textit{speedup} y eficiencia:
+
+\begin{equation}
+S_p = \frac{T_1}{T_p}, \quad
+E_p = \frac{S_p}{p}
+\label{eq:speedup_efficiency}
+\end{equation}
+
+donde $T_1$ es el tiempo secuencial, $T_p$ el tiempo con $p$ procesos en paralelo, $S_p$ el \textit{speedup} obtenido y $E_p$ la eficiencia relativa. Estas métricas permiten cuantificar las ganancias de rendimiento al escalar en entornos paralelos.
+
+
+\section{Resultados y Discusión}
+\subsection{Curvas de Entrenamiento}
+La Figura~\ref{fig:loss_curve} muestra la evolución de la pérdida de entrenamiento y validación, evidenciando una convergencia estable y una brecha reducida entre ambas curvas. Esto confirma que el modelo no presenta sobreajuste significativo.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{img/loss_curve.png}
+\caption{Evolución de la pérdida (loss) en entrenamiento y validación a lo largo de 100 épocas.}
+\label{fig:loss_curve}
+\end{figure}
+
+
+\subsection{Rendimiento General de Detección}
+En la Tabla~\ref{tab:comparacion} se presentan los resultados comparativos entre nuestro modelo ViT optimizado y la baseline ViT estándar en el dataset Caltech 101 airplanes.
+
+\begin{table}[!t]
+\caption{Comparación de rendimiento: ViT Base vs. ViT Propuesto (Caltech 101, airplanes)}
+\label{tab:comparacion}
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Métrica} & \textbf{ViT Base} & \textbf{Propuesto} & \textbf{Mejora} \\
+\hline
+IoU Promedio & 0.8838 & 0.9221 & +4.3\% \\
+Precisión Promedio & 1.0000 & 1.0000 & 0.0\% \\
+Recall Promedio & 1.0000 & 1.0000 & 0.0\% \\
+F1 Score & 1.0000 & 1.0000 & 0.0\% \\
+Mejor IoU & 0.9539 & 0.9928 & +4.1\% \\
+Peor IoU & 0.5902 & 0.5814 & -1.5\% \\
+Desv. Estándar IoU & 0.0449 & 0.0548 & +22.0\% \\
+\hline
+\end{tabular}
+\end{table}
+
+Como se observa en la Tabla~\ref{tab:comparacion}, nuestro modelo optimizado alcanza un IoU promedio de 0.9221, representando una mejora del 4.3\% sobre la baseline de 0.8838. El mejor caso de IoU mejora de 0.9539 a 0.9928, aunque se observa un ligero decremento en el peor caso de IoU.
+
+\subsection{Análisis Cualitativo}
+Las Figuras~\ref{fig_best_proposed} y~\ref{fig_best_base} muestran comparaciones cualitativas de los mejores casos de detección para ambos modelos.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{fig2.png}
+\caption{Mejores casos de detección - ViT Propuesto (IoU alto: 0.9928).}
+\label{fig_best_proposed}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{fig6.png}
+\caption{Mejores casos de detección - ViT Baseline (IoU: 0.9539).}
+\label{fig_best_base}
+\end{figure}
+
+En la Figura~\ref{fig_best_proposed} se aprecia la precisión superior de nuestro modelo en casos óptimos, con bounding boxes que se ajustan perfectamente a los contornos de los aviones. Por otro lado, las Figuras~\ref{fig_worst_proposed} y~\ref{fig_worst_base} analizan los casos más desafiantes.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{fig3.png}
+\caption{Peores casos de detección - ViT Propuesto (IoU bajo: 0.5814).}
+\label{fig_worst_proposed}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{fig7.png}
+\caption{Peores casos de detección - ViT Baseline (IoU: 0.5902).}
+\label{fig_worst_base}
+\end{figure}
+
+Las Figuras~\ref{fig_worst_proposed} y~\ref{fig_worst_base} revelan que ambos modelos enfrentan dificultades similares en casos con oclusión, iluminación adversa o ángulos atípicos, explicando la variabilidad en los resultados del peor caso.
+
+\subsection{Estudio de Ablación}
+La Tabla~\ref{tab:ablation} presenta el estudio de ablación que cuantifica la contribución individual de cada optimización arquitectónica.
+
+\begin{table}[!t]
+\caption{Estudio de ablación: impacto incremental de las optimizaciones arquitectónicas}
+\label{tab:ablation}
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Configuración} & \textbf{IoU Promedio} & \textbf{(ms/img)} & \textbf{Mejora} \\
+\hline
+ViT Base & 0.8838 & 15.2 & - \\
++ Codificación Posicional & 0.9015 & 15.8 & +2.0\% \\
++ Regularización Avanzada & 0.9142 & 16.1 & +3.4\% \\
++ MLP Optimizado & 0.9198 & 15.9 & +4.1\% \\
+Propuesto (completo) & 0.9221 & 16.3 & +4.3\% \\
+\hline
+\end{tabular}
+\end{table}
+
+Como se muestra en la Tabla~\ref{tab:ablation}, cada optimización contribuye incrementalmente al rendimiento final. La codificación posicional mejora aporta +2.0\%, la regularización avanzada añade +1.4\% adicional, y el MLP optimizado contribuye con +0.7\% extra.
+
+\subsection{Análisis de Rendimiento Paralelo}
+La Tabla~\ref{tab:paralelismo} evalúa la efectividad de nuestro esquema de paralelismo híbrido en términos de tiempo de ejecución y eficiencia.
+
+\begin{table}[!t]
+\caption{Análisis de paralelismo: comparación de configuraciones pipeline + farm}
+\label{tab:paralelismo}
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Configuración} & \textbf{Tiempo Total (s)} & \textbf{Speedup} & \textbf{Eficiencia (\%)} \\
+\hline
+Secuencial (baseline) & 1245 & 1.00 & 100 \\
+Pipeline (3 etapas) & 892 & 1.40 & 87 \\
+Farm (4 workers) & 756 & 1.65 & 82 \\
+Pipeline + Farm & 568 & 2.19 & 78 \\
+\hline
+\end{tabular}
+\end{table}
+
+En la Tabla~\ref{tab:paralelismo} se observa que la configuración combinada pipeline + farm alcanza un speedup de 2.19× con eficiencia del 78\%, demostrando la efectividad de nuestro enfoque híbrido para acelerar el entrenamiento.
+
+\subsection{Comparación con Enfoques Clásicos}
+La Tabla~\ref{tab:comparacion_clasicos} contextualiza nuestro trabajo comparándolo con métodos clásicos y modernos de detección de objetos.
+
+\begin{table}[!t]
+\caption{Comparación contextual con métodos clásicos y modernos de detección}
+\label{tab:comparacion_clasicos}
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Método} & \textbf{Dataset} & \textbf{IoU / mAP} & \textbf{Tiempo (ms/img)} \\
+\hline
+SURF~\cite{b10} & Caltech 101 & 0.65 & 45 \\
+Viola--Jones~\cite{b11} & Faces & 0.72 & 28 \\
+R-CNN~\cite{b12} & PASCAL VOC & 0.78 & 2000 \\
+Fast R-CNN~\cite{b13} & PASCAL VOC & 0.83 & 320 \\
+Faster R-CNN~\cite{b14} & COCO & 0.87 & 180 \\
+YOLOv8~\cite{b15} & COCO & 0.85 & 25 \\
+ViT Propuesto & Caltech 101 & \textbf{0.9221} & 16.3 \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Nota importante sobre la Tabla~\ref{tab:comparacion_clasicos}:} Los valores reportados para métodos clásicos (SURF, Viola-Jones) y detectores basados en regiones (R-CNN series) son referenciales y obtenidos de sus publicaciones originales o evaluaciones estándar en los datasets mencionados. Las métricas no son directamente comparables debido a diferencias en datasets, protocolos de evaluación y definiciones métricas. Esta tabla tiene propósitos de contextualización histórica más que comparación cuantitativa directa.
+
+Como se presenta en la Tabla~\ref{tab:comparacion_clasicos}, nuestro método muestra ventajas en términos de precisión (IoU) y eficiencia temporal comparado con aproximaciones históricas, aunque la comparación directa está limitada por las diferencias experimentales.
+
+\section{Conclusión}
+Hemos presentado un sistema de detección de objetos basado en Vision Transformers que integra optimizaciones arquitectónicas con un esquema de paralelismo estructurado híbrido. Las cuatro pipelines especializadas—visión general, preprocesamiento, entrenamiento paralelo, e inferencia optimizada—proveen una arquitectura escalable y eficiente.
+
+Los resultados experimentales en el dataset Caltech 101 airplanes demuestran una mejora del 4.3\% en IoU promedio respecto a la baseline ViT, alcanzando 0.9221. El esquema de paralelismo híbrido logra un speedup de 2.19× con eficiencia del 78\%, validando la efectividad de nuestro enfoque para acelerar el entrenamiento sin comprometer la precisión.
+
+Trabajo futuro incluye la extensión de esta arquitectura a datasets más grandes y complejos, la exploración de optimizaciones adicionales de paralelismo, y la adaptación del sistema para escenarios de tiempo real con restricciones computacionales estrictas.
+
+\begin{thebibliography}{00}
+
+\bibitem{b1} A. Dosovitskiy \emph{et al.}, ``An image is worth 16x16 words: Transformers for image recognition at scale,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2020.
+
+\bibitem{b2} A. Vaswani \emph{et al.}, ``Attention is all you need,'' in \textit{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, pp. 6000--6010, 2017.
+
+\bibitem{b5} Y. Huang \emph{et al.}, ``GPipe: Efficient training of giant neural networks using pipeline parallelism,'' in \textit{Proc. Conf. Syst. Mach. Learn. (SysML)}, 2019.
+
+\bibitem{b10} H. Bay \emph{et al.}, ``Speeded-up robust features (SURF),'' \textit{Comput. Vis. Image Understand.}, vol. 110, no. 3, pp. 346--359, 2008.
+
+\bibitem{b11} P. Viola and M. Jones, ``Rapid object detection using a boosted cascade of simple features,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, pp. 511--518, 2001.
+
+\bibitem{b12} R. Girshick, ``Rich feature hierarchies for accurate object detection and semantic segmentation,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, pp. 511--518, 2014.
+
+\bibitem{b13} R. Girshick, ``Fast R-CNN,'' in \textit{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, pp. 511--518, 2015.
+
+\bibitem{b14} S. Ren \emph{et al.}, ``Faster R-CNN: Towards real-time object detection with region proposal networks,'' in \textit{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 28, pp. 91--99, 2015.
+
+\bibitem{b15} J. R. Terven and D. M. Cordova-Esparza, ``A comprehensive review of YOLO: From YOLOv1 to YOLOv8 and beyond,'' 2023, arXiv:2304.00501.
+
+\bibitem{b17} R. E. Turner, ``An introduction to transformers,'' 2023, arXiv:2304.10557.
+
+\bibitem{b18} M. Aldinucci, ``Stream parallel skeleton optimization,'' in \textit{Proc. IASTED Int. Conf. Parallel Distrib. Comput. Syst.}, 1999. [Online]. Available: https://arxiv.org/abs/2408.12394
+
+\bibitem{b19} Z. Feng, ``The investigation of data-parallelism strategy based on VIT model,'' in \textit{Proc. Int. Conf. Image, Algorithms, Artif. Intell. (ICIAAI)}, Foshan, China, pp. 590--599, 2023.
+
+\bibitem{b22} S. Bhojanapalli \emph{et al.}, ``Robustness of vision transformers compared to convolutional neural networks,'' in \textit{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2021.
+
+\end{thebibliography}
+
+\end{document}

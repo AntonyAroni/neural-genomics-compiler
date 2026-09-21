@@ -1,0 +1,26 @@
+\section{Propuesta Innovadora: Neural Tokenizer Compiler}
+Como especialista en Machine Learning, propongo una evolución que integre la arquitectura de \textbf{Vision Transformers (ViT)} y \textbf{DNABERT} dentro del pipeline del compilador.
+
+\subsection{Objetivos Estratégicos}
+\begin{itemize}
+    \item \textbf{Tokenización Dinámica Basada en Motivos:} A diferencia de Seq, que utiliza $k$-meros rígidos de longitud fija, este compilador emplea el estado del arte: \textit{Byte-Pair Encoding (BPE)}. Este mecanismo descubre dinámicamente motivos biológicos frecuentes y los comprime en "parches" variables.
+    \item \textbf{Inferencia Nativa:} El compilador genera código intermedio en formato de tensores que alimentan directamente a modelos híbridos, permitiendo que la detección de anomalías biológicas ocurra con latencias ínfimas.
+\end{itemize}
+
+\section{Tabla Comparativa: Compilador Estándar vs. Neural Tokenizer}
+A continuación, se presenta la comparación entre el enfoque tradicional de compilación bioinformática (Seq) y la propuesta orientada a Inteligencia Artificial.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Característica} & \textbf{Compilador Seq (Bio)} & \textbf{Neural Tokenizer (Propuesto)} \\ \midrule
+\textbf{Unidad de Proceso} & Secuencias y $k$-meros fijos & Parches BPE variables (Subpalabras) \\
+\textbf{Representación IR} & Pipelines algorítmicos lineales & Grafos de tensores / Embeddings numéricos \\
+\textbf{Optimización Clave} & Fusión de pipelines y Prefetch & Cuantización de tensores y Atención 1D \\
+\textbf{Manejo de Datos} & Determinista (A, C, G, T) & Compresión BPE de Motivos Frecuentes \\
+\textbf{Hardware Target} & CPUs de alto rendimiento & GPUs / NPU (Aceleradores IA) \\ \bottomrule
+\end{tabular}
+\caption{Diferenciación entre el procesamiento de Seq y el Neural Tokenizer.}
+\end{table}

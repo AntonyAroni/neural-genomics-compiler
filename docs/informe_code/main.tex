@@ -1,0 +1,167 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{framed}
+
+\geometry{a4paper, margin=2cm}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    pdftitle={Neural Genomics Compiler - Informe Completo de Código Fuente},
+    pdfpagemode=FullScreen,
+}
+
+% Configuración de listings para resaltar código Python y DSL con soporte UTF-8 completo
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue}\bfseries,
+    stringstyle=\color{red!80!black},
+    commentstyle=\color{green!50!black}\itshape,
+    numberstyle=\tiny\color{gray},
+    numbers=left,
+    stepnumber=1,
+    numbersep=8pt,
+    showstringspaces=false,
+    breaklines=true,
+    breakatwhitespace=true,
+    frame=single,
+    rulecolor=\color{black!30},
+    backgroundcolor=\color{gray!4},
+    tabsize=4,
+    captionpos=t,
+    inputencoding=utf8,
+    extendedchars=true,
+    literate=
+        {á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+        {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+        {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {¿}{{?`}}1 {¡}{{!`}}1
+        {“}{{"}}1 {”}{{"}}1 {‘}{{'}}1 {’}{{'}}1 {–}{{-}}1 {—}{{-}}1 {…}{{...}}1
+        {└}{{|-}}1 {─}{{-}}1 {│}{{|}}1 {┌}{{|-}}1 {┐}{{-|}}1 {┘}{{-|}}1 {├}{{|-}}1 {┤}{{-|}}1 {┬}{{-}}1 {┴}{{-}}1
+        {⚡}{{*}}1 {🔍}{{*}}1 {🚀}{{*}}1 {📌}{{*}}1 {✓}{{*}}1 {✅}{{*}}1 {💥}{{*}}1 {⚙}{{*}}1 {📊}{{*}}1 {💡}{{*}}1 {🛑}{{*}}1 {🔹}{{*}}1 {🔸}{{*}}1
+}
+
+\title{\textbf{Neural Genomics Compiler (NGC)}\\ \Large Informe Técnico Completo y Repositorio de Código Fuente}
+\author{\textbf{Bioinformática}\\ Universidad Nacional de San Agustín de Arequipa (UNSA)}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\vspace{1em}
+\begin{framed}
+\noindent\textbf{Repositorio Oficial de Código Fuente (GitHub):}\\
+\url{https://github.com/AntonyAroni/neural-genomics-compiler}
+\end{framed}
+\vspace{1em}
+
+\tableofcontents
+\newpage
+
+\section{Introducción y Estructura del Código}
+
+El presente documento contiene la totalidad del código fuente del proyecto \textbf{Neural Genomics Compiler (NGC)}, un compilador de seis fases orientado a la genómica neuronal con aceleración GPU mediante PyTorch/Triton e inferencia adaptativa.
+
+A continuación se detalla la estructura modular del repositorio, agrupando los componentes por capas sintácticas, de análisis semántico, optimización, tiempo de ejecución (runtime), suites de pruebas y benchmarks.
+
+\section{Programa de Ejemplo DSL (\texttt{.compseq})}
+\subsection{Archivo de Prueba DSL: \texttt{experimento.compseq}}
+\lstinputlisting[caption={experimento.compseq}]{../../experimento.compseq}
+
+\section{Compilador Principal y CLI Driver}
+\subsection{Driver Principal del Compilador: \texttt{compseq\_compiler.py}}
+\lstinputlisting[caption={compseq\_compiler.py}]{../../compseq_compiler.py}
+
+\section{Módulo Frontend (Lexer y Parser)}
+\subsection{Lexer Genómico BPE: \texttt{compiler/frontend/lexer.py}}
+\lstinputlisting[caption={compiler/frontend/lexer.py}]{../../compiler/frontend/lexer.py}
+
+\subsection{Lexer de DSL \texttt{.compseq}: \texttt{compiler/frontend/dsl\_lexer.py}}
+\lstinputlisting[caption={compiler/frontend/dsl\_lexer.py}]{../../compiler/frontend/dsl_lexer.py}
+
+\subsection{Parser Biológico: \texttt{compiler/frontend/parser.py}}
+\lstinputlisting[caption={compiler/frontend/parser.py}]{../../compiler/frontend/parser.py}
+
+\subsection{Parser de DSL \texttt{.compseq}: \texttt{compiler/frontend/dsl\_parser.py}}
+\lstinputlisting[caption={compiler/frontend/dsl\_parser.py}]{../../compiler/frontend/dsl_parser.py}
+
+\section{Módulo Middle-End (Análisis Semántico, IR y Métricas)}
+\subsection{Analizador Semántico y Kernel GPU: \texttt{compiler/middle\_end/semantic.py}}
+\lstinputlisting[caption={compiler/middle\_end/semantic.py}]{../../compiler/middle_end/semantic.py}
+
+\subsection{Generador de Representación Intermedia (IR): \texttt{compiler/middle\_end/ir\_generator.py}}
+\lstinputlisting[caption={compiler/middle\_end/ir\_generator.py}]{../../compiler/middle_end/ir_generator.py}
+
+\subsection{Métricas Bioinformáticas: \texttt{compiler/middle\_end/bio\_metrics.py}}
+\lstinputlisting[caption={compiler/middle\_end/bio\_metrics.py}]{../../compiler/middle_end/bio_metrics.py}
+
+\section{Módulo Backend (Optimización y Generación de Código)}
+\subsection{Optimizador de Pases y Cuantización: \texttt{compiler/backend/optimizer.py}}
+\lstinputlisting[caption={compiler/backend/optimizer.py}]{../../compiler/backend/optimizer.py}
+
+\subsection{Generador de Código Tensorial: \texttt{compiler/backend/code\_generator.py}}
+\lstinputlisting[caption={compiler/backend/code\_generator.py}]{../../compiler/backend/code_generator.py}
+
+\section{Módulo Runtime Engine y Redes Neuronales}
+\subsection{Motor de Inferencia Neuronal: \texttt{compiler/runtime/inference\_engine.py}}
+\lstinputlisting[caption={compiler/runtime/inference\_engine.py}]{../../compiler/runtime/inference_engine.py}
+
+\subsection{Modelo Hybrid Nucleic Transformer: \texttt{compiler/runtime/models/nucleic\_transformer.py}}
+\lstinputlisting[caption={compiler/runtime/models/nucleic\_transformer.py}]{../../compiler/runtime/models/nucleic_transformer.py}
+
+\subsection{Bloques de Atención y Convolución: \texttt{compiler/runtime/models/attention\_blocks.py}}
+\lstinputlisting[caption={compiler/runtime/models/attention\_blocks.py}]{../../compiler/runtime/models/attention_blocks.py}
+
+\section{Utilidades Generales del Compilador}
+\subsection{Utilidades Auxiliares: \texttt{compiler/utils/utils.py}}
+\lstinputlisting[caption={compiler/utils/utils.py}]{../../compiler/utils/utils.py}
+
+\section{Suite de Benchmarking y Generación de Gráficos}
+\subsection{Benchmark Principal de Genómica: \texttt{benchmark\_biology.py}}
+\lstinputlisting[caption={benchmark\_biology.py}]{../../benchmark_biology.py}
+
+\subsection{Benchmark Solo Inferencia: \texttt{benchmark\_inference\_only.py}}
+\lstinputlisting[caption={benchmark\_inference\_only.py}]{../../benchmark_inference_only.py}
+
+\subsection{Script de Visualización General: \texttt{generate\_plot.py}}
+\lstinputlisting[caption={generate\_plot.py}]{../../generate_plot.py}
+
+\subsection{Suite Completa de Benchmarking: \texttt{benchmarks/benchmark\_suite.py}}
+\lstinputlisting[caption={benchmarks/benchmark\_suite.py}]{../../benchmarks/benchmark_suite.py}
+
+\subsection{Generador de Gráficos de Inferencia: \texttt{benchmarks/results/generate\_graph.py}}
+\lstinputlisting[caption={benchmarks/results/generate\_graph.py}]{../../benchmarks/results/generate_graph.py}
+
+\subsection{Generador de Gráficos de Compresión BPE: \texttt{benchmarks/results/generate\_bpe\_graph.py}}
+\lstinputlisting[caption={benchmarks/results/generate\_bpe\_graph.py}]{../../benchmarks/results/generate_bpe_graph.py}
+
+\section{Suite de Pruebas Unitarias e Integración}
+\subsection{Prueba 01 - Lexer: \texttt{test/01\_test\_lexer.py}}
+\lstinputlisting[caption={test/01\_test\_lexer.py}]{../../test/01_test_lexer.py}
+
+\subsection{Prueba 02 - Parser: \texttt{test/02\_test\_parser.py}}
+\lstinputlisting[caption={test/02\_test\_parser.py}]{../../test/02_test_parser.py}
+
+\subsection{Prueba 03 - Análisis Semántico: \texttt{test/03\_test\_semantic.py}}
+\lstinputlisting[caption={test/03\_test\_semantic.py}]{../../test/03_test_semantic.py}
+
+\subsection{Prueba 04 - Representación Intermedia (IR): \texttt{test/04\_test\_ir.py}}
+\lstinputlisting[caption={test/04\_test\_ir.py}]{../../test/04_test_ir.py}
+
+\subsection{Prueba 05 - Optimizador: \texttt{test/05\_test\_optimizer.py}}
+\lstinputlisting[caption={test/05\_test\_optimizer.py}]{../../test/05_test_optimizer.py}
+
+\subsection{Prueba 06 - Generador de Código: \texttt{test/06\_test\_code\_generator.py}}
+\lstinputlisting[caption={test/06\_test\_code\_generator.py}]{../../test/06_test_code_generator.py}
+
+\end{document}

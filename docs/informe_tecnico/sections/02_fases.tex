@@ -1,0 +1,20 @@
+\section{Fases Internas del Compilador}
+
+\subsection{Frontend: Análisis y Tokenización}
+\begin{itemize}
+    \item \textbf{\texttt{dsl\_lexer.py} y \texttt{dsl\_parser.py}:} Analizan la gramática de \texttt{.compseq}. Detectan palabras clave y construyen un AST inicial.
+    \item \textbf{\texttt{lexer.py}:} Implementa el algoritmo \textbf{Byte-Pair Encoding (BPE)}. Toma secuencias biológicas y comprime las redundancias fusionando los motivos más frecuentes en tokens únicos, reduciendo drásticamente la dimensión matricial.
+    \item \textbf{\texttt{parser.py}:} Clasifica la secuencia en \texttt{CodingRegion\_ORF} o \texttt{NonCodingRegion} según la detección de codones de inicio (\texttt{ATG}) o parada.
+\end{itemize}
+
+\subsection{Middle-End: Validación Biológica}
+\begin{itemize}
+    \item \textbf{\texttt{semantic.py}:} Poda el AST eliminando secuencias inválidas o ruidosas.
+    \item \textbf{\texttt{bio\_metrics.py}:} Alberga operaciones de PyTorch puras. Resuelve el cuello de botella tradicional de alineamiento (Smith-Waterman y Needleman-Wunsch) utilizando cálculos paralelos a nivel de tensores en las anti-diagonales de la matriz de puntuación en la GPU.
+    \item \textbf{\texttt{ir\_generator.py}:} Transforma el AST biológico en representaciones numéricas intermedias (\texttt{TensorIR}).
+\end{itemize}
+
+\subsection{Backend: Optimización de Código}
+\begin{itemize}
+    \item \textbf{\texttt{optimizer.py}:} Aplica cuantización lógica a las variables de entorno biológico (como el GC-Content, pasándolo a INT8) para reducir el ancho de banda necesario al enviar los tensores finales a la VRAM de la tarjeta de video.
+\end{itemize}

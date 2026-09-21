@@ -1,0 +1,20 @@
+\section{Pruebas y Experimentación}
+Para garantizar la viabilidad técnica y teórica de cada etapa en el compilador propuesto, se implementó una \textit{suite} de pruebas modulares iterativas (Test-Driven). La entrada estándar en todos los escenarios consistió en la inyección de una secuencia biológica cruda en formato FASTA ("Secuencia\_Prueba\_1" de 69 pares de bases), la cual fue diseñada para contener motivos recurrentes, un codón de inicio de lectura (\texttt{ATG}) y ruido colindante (\texttt{N}).
+
+\subsection{Validaciones Modulares (Fase por Fase)}
+\begin{itemize}
+    \item \textbf{Prueba del Lexer (Fase 1):} Se validó la superioridad del algoritmo BPE frente a la aproximación tradicional de $k$-meros fijos (como la utilizada por el compilador Seq). Mientras el tokenizador clásico extrajo 66 tokens redundantes e inflexibles, el \textit{Neural Tokenizer} logró comprimir el contexto biológico descubriendo iterativamente los motivos verdaderos, generando solo \textbf{5 parches (subpalabras)} variables.
+    
+    \item \textbf{Prueba del Parser (Fase 2):} Se ejecutó el volcado del Lexer al Parser. La validación demostró que el Parser identificó de manera autónoma el parche contenedor de la firma \texttt{ATG}, agrupándolo correctamente bajo la jerarquía semántica de un \texttt{CodingRegion\_ORF}, y apartando el material genético desconocido en un nodo de tipo \texttt{NonCodingRegion}.
+    
+    \item \textbf{Prueba de Semántica (Fase 3):} Esta evaluación validó las reglas de biología computacional infundidas en el analizador. El nodo de secuencias "basura" (con una penalización por exceso de nucleótidos \texttt{N}) fue podado del árbol AST con éxito. En contraste, se validó la región codificante y se le adjuntó de manera automatizada su respectivo Contenido GC calculado (49.2\%).
+    
+    \item \textbf{Pruebas de Backend (Fases 4 y 5):} Validaron la infraestructura de compilación matemática. El AST purificado fue exitosamente mapeado a su equivalente de variables Token IDs, y la cuantización simulada demostró reducir la huella de memoria escalarmente (de variables continuas \textit{Float32} a un mínimo de 3 Bytes en representaciones discretas \textit{INT8}).
+\end{itemize}
+
+\subsection{Prueba de Integración y Runtime en GPU (Fase 6)}
+La prueba final verificó de inicio a fin la cohesión de todo el pipeline, conectando la salida generada por el compilador (el Código Objeto en forma de payload tensorial) de manera directa y dinámica con un entorno de ejecución nativo de Deep Learning construido en el framework \textbf{PyTorch}.
+
+Durante la ejecución, el hardware detectado habilitó exitosamente la aceleración \texttt{cuda} de NVIDIA. El bloque de memoria generado por el compilador (con los ID genómicos y la variable GC\%) se inyectó nativamente a la VRAM de la gráfica y se procesó bajo una arquitectura Convolucional 1D diseñada. 
+
+\textbf{Resultado y Veredicto:} El \textit{runtime} de la GPU ejecutó las activaciones matriciales en modo de inferencia pura y devolvió matemáticamente un Score de Activación de $0.5436$. Este valor decodificó con exactitud la secuencia en estudio como una \textit{Región Estructural Estándar}, evidenciando sin lugar a dudas que la arquitectura \textbf{Neural Tokenizer Compiler} es una abstracción superior que compila de manera fluida y ultraveloz secuencias textuales directamente hacia redes neuronales en hardware dedicado.

@@ -2,7 +2,7 @@ import numpy as np
 
 class OptimizedTensor:
     def __init__(self, tensor_ir, precision="INT8"):
-        self.original_ids = np.array(tensor_ir.token_ids, dtype=np.int8)
+        self.original_ids = np.array(tensor_ir.token_ids, dtype=np.int32)
         self.gc_context = tensor_ir.gc_context
         self.metadata_label = tensor_ir.metadata_label
         self.precision = precision

@@ -1,0 +1,15 @@
+\section{Arquitectura General del Sistema}
+El proyecto es un compilador modular escrito en Python que actúa como puente entre un Lenguaje de Dominio Específico (DSL) llamado \texttt{.compseq} y un backend de \textit{Deep Learning} impulsado por PyTorch.
+
+\subsection{Estructura de Directorios}
+El código fuente está estrictamente dividido en las siguientes capas de abstracción:
+\begin{itemize}
+    \item \textbf{\texttt{compseq\_compiler.py}}: Orquestador principal (Core Engine).
+    \item \textbf{\texttt{compiler/frontend/}}: Módulo de análisis léxico y sintáctico (Lexer/Parser).
+    \item \textbf{\texttt{compiler/middle\_end/}}: Validación empírica biológica y generación de IR.
+    \item \textbf{\texttt{compiler/backend/}}: Compresión en memoria (Optimizador PTDQ).
+    \item \textbf{\texttt{compiler/runtime/}}: Despliegue de los modelos neuronales (Nucleic Transformer).
+\end{itemize}
+
+\subsection{Lógica de \texttt{compseq\_compiler.py}}
+La clase \texttt{DSLEngine} instanciada aquí recibe las instrucciones declarativas e invoca las fases del compilador en cascada. Es además responsable de interceptar las directivas de Hardware (ej. \texttt{SCHEDULE ON CPU}) para conmutar dinámicamente entre dispositivos (CPU/CUDA) antes de invocar la red neuronal.

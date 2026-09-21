@@ -5,8 +5,14 @@ venv/
 env/
 .env/
 
-# Documentation (Explicitly excluded by user)
-docs/
+# LaTeX temporary build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
 
 # Reference Literature / Non-code papers
 reference_papers/
@@ -29,7 +35,3 @@ Thumbs.db
 # IDE configuration
 .vscode/
 .idea/
-
-# Benchmark generated outputs (keeping scripts)
-benchmarks/results/*.png
-benchmarks/results/*.json

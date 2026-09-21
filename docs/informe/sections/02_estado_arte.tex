@@ -1,0 +1,18 @@
+\section{Estado del Arte: El Compilador Seq}
+\textbf{Seq} es el primer lenguaje diseñado específicamente para la bioinformática que integra optimizaciones de dominio directamente en la cadena de compilación.
+
+\subsection{Identificación y Calidad Académica}
+\begin{itemize}
+    \item \textbf{Título:} Seq: A High-Performance Language for Bioinformatics.
+    \item \textbf{Publicación:} Proceedings of the ACM on Programming Languages (PACMPL), Vol. 3, OOPSLA, Artículo 125.
+    \item \textbf{DOI:} \href{https://doi.org/10.1145/3360551}{10.1145/3360551}.
+    \item \textbf{Calidad de la Revista:} PACMPL está indexada en Scopus y se encuentra consistentemente en el \textbf{Cuartil 1 (Q1)} en las categorías de Software y Teoría de la Computación, lo que garantiza el rigor científico del framework base.
+\end{itemize}
+
+\subsection{Arquitectura Técnica y Optimizaciones}
+El compilador Seq no solo traduce código, sino que transforma la semántica biológica en instrucciones de bajo nivel eficientes:
+\begin{itemize}
+    \item \textbf{Codificación de 2 bits:} Seq utiliza una representación interna donde cada nucleótido ocupa solo 2 bits, permitiendo que un $k$-mero de longitud 32 quepa en un solo registro de 64 bits, optimizando drásticamente el ancho de banda de memoria.
+    \item \textbf{Backend de LLVM:} La infraestructura utiliza LLVM para realizar optimizaciones como la eliminación de código muerto y la propagación de constantes, generando ejecutables nativos.
+    \item \textbf{Prefetching de Software:} Introduce instrucciones de pre-carga para manejar la latencia al acceder a índices genómicos masivos que no caben en la memoria caché.
+\end{itemize}

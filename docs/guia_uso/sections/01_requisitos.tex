@@ -1,0 +1,16 @@
+\section{Requisitos del Sistema}
+Para ejecutar el \textbf{Neural Genomics Compiler}, el entorno debe contar con dependencias específicas tanto a nivel de hardware como de software, ya que el sistema realiza inferencias neuronales complejas y cálculos matriciales masivos.
+
+\subsection{Requisitos de Hardware}
+\begin{itemize}
+    \item \textbf{Procesador (CPU):} Mínimo 4 núcleos (Recomendado 8 núcleos para procesamiento paralelo de tensores).
+    \item \textbf{Memoria RAM:} 8 GB mínimo (Recomendado 16 GB).
+    \item \textbf{Aceleración (GPU):} Tarjeta gráfica NVIDIA compatible con CUDA 11.8 o superior (Recomendado para la compilación JIT de Triton y Tensor Cores). Funciona en CPU utilizando Cuantización PTDQ.
+\end{itemize}
+
+\subsection{Requisitos de Software}
+\begin{itemize}
+    \item \textbf{Sistema Operativo:} Linux (Ubuntu 20.04/22.04) o WSL2 en Windows.
+    \item \textbf{Python:} Versión 3.10 o superior.
+    \item \textbf{Librerías Base:} \texttt{torch} (PyTorch $\geq$ 2.0 con soporte Triton), \texttt{numpy}.
+\end{itemize}

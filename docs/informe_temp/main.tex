@@ -1,0 +1,615 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{url}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Neural Genomics Compiler: Un Framework DSL para Análisis Genómico Acelerado por GPU e Inferencia Híbrida de Transformers}
+
+\author{
+\IEEEauthorblockN{Antony Aroni-Jarata, Yamil Yonder Llampi-Hancco, Juan Diego Valdivia-Mendoza y Luis Alberto Ccalluchi-Lopez\thanks{Código y Repositorio Oficial: \url{https://github.com/AntonyAroni/neural-genomics-compiler}}}
+\IEEEauthorblockA{\textit{Escuela Profesional de Ciencia de la Computación}\\
+\textit{Universidad Nacional de San Agustín de Arequipa (UNSA)}\\
+Arequipa, Perú \\
+\{aaronij, yllampih, jvaldiviam, lccalluchi\}@unsa.edu.pe}
+}
+
+\maketitle
+
+\begin{abstract}
+El crecimiento exponencial de los datos genómicos generados por las tecnologías de secuenciación de próxima generación exige frameworks computacionales que logren simultáneamente un alto rendimiento, interpretabilidad biológica e integración con aprendizaje profundo. Este artículo presenta el \textbf{Neural Genomics Compiler (NGC)}, un pipeline de compilación modular de seis fases que cierra la brecha entre la ejecución de Lenguajes Específicos del Dominio (DSL) y la inferencia neuronal a velocidades nativas de hardware. El NGC extiende los principios de los compiladores bioinformáticos de alto rendimiento al incorporar tres contribuciones novedosas: (1) un analizador léxico BPE (Byte-Pair Encoding) paralelo que comprime los arreglos de tokens genómicos hasta en un 69.5\% en comparación con la fragmentación clásica por $k$-meros, reduciendo la complejidad de auto-atención de $\mathcal{O}(L^2)$ a $\mathcal{O}(L_{sub}^2)$; (2) un kernel de alineamiento Smith-Waterman y Needleman-Wunsch antidiagonal paralelo en GPU, implementado en PyTorch para lograr el cálculo de la matriz de puntuación acelerado por hardware (ventajoso específicamente para alineamientos a gran escala); y (3) un motor de tiempo de ejecución Hybrid Nucleic Transformer que fusiona la convolución 1D con auto-atención multicabezal e integra inyección de características biológicas, desplegable en entornos CPU con cuantización dinámica posterior al entrenamiento adaptativa al hardware (PTDQ/INT8). Los benchmarks empíricos en el genoma de \textit{Escherichia coli} K-12 demuestran una relación de compresión BPE de 3.37$\times$, una mejora medible en la latencia de CPU por cuantización PTDQ del 5.2\%, y una latencia de inferencia sostenida con Triton JIT de 1.70 ms/lote en hardware NVIDIA RTX 4050. Además, las ablaciones arquitectónicas en la clasificación de Marcos de Lectura Abiertos (ORF) auténticos logran puntajes F1 predictivos de hasta 0.9231, estableciendo al NGC como un framework manejable y extensible para cargas de trabajo de genómica neuronal de nivel de producción.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Bioinformática, Lenguaje Específico del Dominio, Byte-Pair Encoding, Transformer, Smith-Waterman, Aceleración por GPU, Cuantización, Compilador Genómico, LLVM, Aprendizaje Profundo.
+\end{IEEEkeywords}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Introducción}
+% ─────────────────────────────────────────────────────────────────────────────
+
+La comunidad bioinformática enfrenta una crisis computacional creciente. Las plataformas de secuenciación de próxima generación (NGS) producen rutinariamente terabytes de datos genómicos crudos por día~\cite{b1}, sin embargo, los stacks de software utilizados para procesar estos datos permanecen fragmentados entre lenguajes de bajo nivel orientados al rendimiento (C/C++), lenguajes de alto nivel orientados a la productividad (Python) y herramientas específicas de dominio que raras veces interoperan. Este ``problema de dos lenguajes'' obliga a los profesionales a reimplementar algoritmos en los límites de las interfaces, aumentando los errores y la latencia.
+
+El lenguaje \textbf{Seq}~\cite{b1} fue el primer lenguaje de programación específico de dominio diseñado para resolver esta dicotomía en la bioinformática. Al proporcionar una sintaxis compatible con Python respaldada por un compilador LLVM, Seq demostró aceleraciones de hasta 160$\times$ sobre CPython y hasta 2$\times$ sobre C++ optimizado manualmente en kernels bioinformáticos canónicos. Su sucesor, \textbf{Codon}~\cite{b2}, generalizó este enfoque en un framework compilador extensible por dominio. Sin embargo, ni Seq ni Codon proporcionan una integración nativa y de primer nivel con motores de ejecución de aprendizaje profundo modernos. La conversión de datos de secuencias biológicas en representaciones tensoriales adecuadas para redes neuronales requiere un pipeline independiente y construido manualmente, introduciendo una latencia significativa y sobrecostos de ingeniería.
+
+Simultáneamente, la emergencia de modelos de lenguaje genómico basados en la arquitectura Transformer~\cite{b3} ha establecido la auto-atención como el estado del arte para la clasificación de secuencias, la predicción de sitios de unión de proteínas~\cite{b4} y la identificación de elementos reguladores. Modelos como DNABERT~\cite{b5}, el Nucleotide Transformer~\cite{b6} y arquitecturas orientadas a motivos de ácidos nucleicos~\cite{b7} demuestran que los sesgos inductivos del Transformer (modelado de contexto global, invarianza posicional y computación paralelizable) se alinean naturalmente con las propiedades estructurales del ADN. No obstante, estos modelos dependen universalmente de estrategias de tokenización por $k$-meros que imponen un conteo fijo y a menudo ineficiente de $N - k + 1$ tokens para una secuencia de longitud $N$, creando demandas de memoria prohibitivas a medida que las secuencias escalan.
+
+Los algoritmos de alineamiento siguen siendo la piedra angular de la genómica comparativa. Los algoritmos de programación dinámica Smith-Waterman (SW)~\cite{b8} y Needleman-Wunsch (NW)~\cite{b9} calculan alineamientos de secuencias locales y globales óptimos, respectivamente, pero su complejidad $\mathcal{O}(M \times N)$ los vuelve computacionalmente prohibitivos para búsquedas en bases de datos a gran escala. Las implementaciones aceleradas por GPU como \textbf{CUDASW++4.0}~\cite{b10} han demostrado un rendimiento de hasta 5.71 TCUPS (Tera Cell Updates Per Second) en hardware NVIDIA H100, y la librería \textbf{BSAlign}~\cite{b11} logra aceleraciones de 2--4$\times$ sobre implementaciones basadas en SIMD al combinar vectorización en franjas con programación dinámica en bandas. Estos avances subrayan que el alineamiento es una carga de trabajo altamente paralelizable y sensible al hardware.
+
+Finalmente, el despliegue eficiente de inferencia neuronal sigue siendo un desafío abierto. La implementación de modelos Transformer en hardware con recursos limitados o heterogéneo requiere estrategias de cuantización que preserven la precisión del modelo mientras reducen la huella de memoria. La \textbf{Cuantización Dinámica Posterior al Entrenamiento (PTDQ)}~\cite{b12} y la ejecución de precisión mixta mediante Tensor Cores de hardware~\cite{b13} han demostrado reducciones constantes de latencia sin necesidad de reentrenamiento.
+
+En este trabajo presentamos el \textbf{Neural Genomics Compiler (NGC)}, un framework de compilación modular de seis fases que unifica estos avances previamente desconectados en un pipeline único y coherente. El NGC acepta entradas en dos formas: (1) secuencias genómicas FASTA crudas y (2) programas escritos en nuestro novedoso Lenguaje Específico del Dominio \texttt{.compseq}. Compila estas entradas a través de un front-end de parsing biológico, un middle-end de alineamiento acelerado por GPU y un runtime de inferencia neuronal adaptativo al hardware. Las contribuciones clave de este trabajo son:
+
+\begin{itemize}
+    \item Un analizador léxico de tokenización BPE paralelo que aprende vocabularios de subpalabras genómicas basados en datos, logrando una compresión validada empíricamente de 3.27$\times$ en secuencias de 50,000 pb en comparación con la fragmentación deslizante por $k$-meros.
+    \item Un esquema de paralelización en GPU por antidiagonales para alineamientos Smith-Waterman y Needleman-Wunsch, implementado puramente en operaciones tensoriales de PyTorch para permitir la compilación sin dependencias de librerías bioinformáticas externas.
+    \item Un motor de inferencia Hybrid Nucleic Transformer con tres backends de hardware seleccionables (CPU FP32, CPU INT8 PTDQ, GPU FP16 Triton JIT) controlados de forma declarativa mediante directivas DSL \texttt{SCHEDULE} y \texttt{QUANTIZE}.
+    \item Una arquitectura de compilador de seis fases totalmente modular que mantiene un desacoplamiento estricto entre el análisis en tiempo de compilación y la ejecución en tiempo de inferencia, permitiendo flujos de trabajo científicos reproducibles.
+\end{itemize}
+
+\subsection{Organización del Trabajo y Distribución de Tareas}
+
+Para garantizar una ejecución equitativa y eficiente del proyecto, el desarrollo del compilador y la evaluación experimental se dividieron de forma modular entre los integrantes del equipo de trabajo, como se detalla en la Tabla~\ref{tab:tareas_integrantes}.
+
+\begin{table}[!h]
+\caption{Distribución Equitativa de Tareas y Componentes por Integrante}
+\label{tab:tareas_integrantes}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|p{6.5cm}|}
+\hline
+\textbf{Integrante} & \textbf{Componentes y Tareas Asignadas} \\
+\hline
+\textbf{Antony Aroni-Jarata} & \textbf{Motor Neuronal y Runtime Engine (Transformers):} Diseño e implementación de la arquitectura Hybrid Nucleic Transformer, bloques de auto-atención multicabezal, convolución 1D para motifs genómicos, inyección del vector de contexto biológico ($f_{GC}, S_{SW}, S_{NW}$) y los backends de inferencia (CPU FP32, CPU PTDQ INT8 y GPU FP16 Triton JIT). \\
+\hline
+\textbf{Yamil Yonder Llampi-Hancco} & \textbf{Capa Frontend (Analizador Léxico y Sintáctico):} Desarrollo del tokenizador BPE paralelo multihilo para compresión de secuencias genómicas, diseño de la gramática del DSL \texttt{.compseq}, construcción del Árbol de Sintaxis Abstracta (AST) mediante máquina de estados (regiones ORF codificantes/no codificantes) y resolución de codones en límites de tokens. \\
+\hline
+\textbf{Juan Diego Valdivia-Mendoza} & \textbf{Capa Middle-End (Análisis Semántico y Kernel GPU):} Implementación del recorrido post-orden del AST, cálculo de métricas bioinformáticas, y diseño del kernel antidiagonal paralelo en GPU en PyTorch para los algoritmos de alineamiento Smith-Waterman y Needleman-Wunsch. \\
+\hline
+\textbf{Luis Alberto Ccalluchi-Lopez} & \textbf{Capa Backend, Optimización y Benchmarking:} Implementación del generador de Representación Intermedia (\texttt{TensorIR}), pase de optimización y cuantización en tiempo de compilación, empaquetado del payload de código objeto, suite de pruebas unitarias (\texttt{test/01} a \texttt{test/06}) y ejecución del pipeline de experimentos. \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Trabajo Relacionado}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Compiladores Bioinformáticos de Alto Rendimiento y DSLs}
+
+Shajii \emph{et al.}~\cite{b1} introdujeron Seq como el primer DSL nativo para bioinformática, ofreciendo un rendimiento competitivo con C/C++ mediante compilación anticipada (ahead-of-time) basada en LLVM y optimizaciones específicas del dominio como la codificación de nucleótidos en 2 bits y la precarga automática por software. Sus aceleraciones reportadas de hasta 650$\times$ sobre Python (con paralelismo nativo) y hasta 2$\times$ sobre C++ optimizado establecieron el techo práctico para la optimización puramente en tiempo de compilación. Codon~\cite{b2} extended este trabajo hacia un framework de compilador generalizado y extensible por dominio, admitiendo múltiples DSLs (bioinformática, criptografía, programación paralela) a través de una representación intermedia compartida compatible con Python. Nuestro trabajo se construye directamente sobre estos principios de compilador, agregando una capa de runtime de inferencia neuronal que ni Seq ni Codon proporcionan.
+
+\subsection{Tokenización de Secuencias Genómicas}
+
+Los modelos de lenguaje genómico clásicos empleaban $k$-meros superpuestos como unidad fundamental de tokenización. DNABERT~\cite{b5} utilizó 6-meros, produciendo secuencias de tokens de longitud $L - 5$ para cada entrada. El Nucleotide Transformer~\cite{b6} escaló esto a corpora más grandes pero mantuvo la misma limitación de $k$ fijo. DNABERT-2~\cite{b14} fue uno de los primeros trabajos en adoptar Byte-Pair Encoding (BPE) para el ADN, demostrando que los vocabularios entrenados con BPE capturan subpalabras biológicamente significativas (codones, motivos reguladores) y reducen la longitud del contexto en un 75--90\%, lo que permite directamente una atención eficiente. He \emph{et al.}~\cite{b7} desarrollaron el Nucleic Transformer específicamente para la clasificación de secuencias de promotores y reguladoras, confirmando que los mecanismos de auto-atención superan a las líneas de base LSTM bidireccionales y convolucionales en tareas que requieren el modelado de dependencias de largo alcance. Nuestro NGC integra la tokenización BPE directamente en la fase de análisis léxico del compilador, convirtiéndola en una transformación en tiempo de compilación en lugar de un paso de preprocesamiento en tiempo de ejecución.
+
+\subsection{Alineamiento de Secuencias Acelerado por GPU}
+
+La aceleración del alineamiento Smith-Waterman en arquitecturas GPU cuenta con abundante literatura. CUDASW++4.0~\cite{b10} demostró que las instrucciones de hardware DPX (Programación Dinámica) en arquitecturas NVIDIA Ada y Hopper logran 5.71 TCUPS en GPUs H100. BSAlign~\cite{b11} demostró que combinar la vectorización SIMD en franjas con programación dinámica en bandas ofrece aceleraciones de 1.5--4$\times$ sobre implementaciones SIMD previas para lecturas largas. ADEPT~\cite{b15} proporcionó un backend de alineamiento en GPU portable utilizando particionamiento de secuencias en bases de datos. El hilo conductor en todos los métodos de alineamiento en GPU es la explotación de la independencia de datos por antidiagonales: las celdas a lo largo de la misma antidiagonal de la matriz de programación dinámica se pueden calcular en paralelo sin conflictos de lectura-escritura. Nuestro middle-end NGC implementa esta misma estrategia utilizando operaciones tensoriales nativas de PyTorch, logrando paralelismo en GPU sin requerir compilación de kernels CUDA externos.
+
+\subsection{Inferencia Neuronal Eficiente}
+
+La Cuantización Dinámica Posterior al Entrenamiento (PTDQ), tal como se implementa en el ecosistema de cuantización de PyTorch~\cite{b12}, reduce la precisión aritmética de los pesos de las capas lineales de FP32 a INT8 sin requerir un reentrenamiento consciente de la cuantización. Esto reduce el consumo de ancho de banda de memoria y puede mejorar el rendimiento de la CPU entre 1.5 y 4$\times$ según el hardware. Kluska \emph{et al.}~\cite{b13} demostraron que los kernels de GPU de precisión mixta que utilizan operaciones Tensor Core FP16 logran una utilización de hardware cercana al máximo en arquitecturas NVIDIA Ampere y Hopper. TorchDynamo y el compilador Triton JIT~\cite{b16} permiten la fusión automática de kernels y la generación de código especializado para hardware sin programación manual en CUDA. Nuestro runtime NGC integra estas tres técnicas bajo un sistema unificado de despacho de hardware.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Arquitectura Propuesta: Neural Genomics Compiler}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Gramática del Lenguaje Específico del Dominio (DSL)}
+
+La base del NGC es el DSL \texttt{.compseq}, que abstrae operaciones tensoriales complejas de PyTorch en directivas biológicas declarativas. El Listado 1 ilustra un script de pipeline típico del NGC.
+
+\vspace{0.5em}
+\noindent\fbox{%
+\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+\footnotesize\ttfamily
+// Ejemplo de Pipeline NGC: Análisis de E. coli \\
+LOAD "data/ecoli.fasta" \\
+TOKENIZE BPE VOCAB=200 \\
+ALIGN SMITH\_WATERMAN \\
+QUANTIZE INT8 \\
+RUN MODEL=HYBRID\_TRANSFORMER
+\end{minipage}%
+}
+\vspace{0.5em}
+
+Esta sintaxis elimina el código repetitivo requerido para mapear cadenas genómicas a tensores matemáticos, vinculando de forma nativa la tokenización léxica con el aprendizaje profundo acelerado por hardware.
+
+\subsection{Visión General del Sistema}
+
+El NGC implementa una separación estricta entre dos entornos de ejecución, como se ilustra en la Figura~\ref{fig:pipeline_overview}. El \textit{Entorno de Ejecución en Tiempo de Compilación} acepta código fuente DSL \texttt{.compseq} y datos genómicos FASTA, procesándolos a través de seis fases deterministas para producir un payload de tensores optimizado. Este payload es posteriormente consumido por el \textit{Runtime de Inferencia Neuronal}, el cual despacha el cálculo al backend de hardware apropiado basándose en directivas declarativas embebidas en el código DSL.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{pipelines/graph_01 BPE Tokenization Pipeline-2026-06-21-223444.pdf}
+\caption{Arquitectura del sistema de extremo a extremo del Neural Genomics Compiler. El entorno en tiempo de compilación (azul) y el runtime de inferencia neuronal (naranja) están strictly desacoplados. Las líneas discontinuas representan flujos de datos; las líneas sólidas representan flujo de control determinista.}
+\label{fig:pipeline_overview}
+\end{figure}
+
+\subsection{Fase 1: Análisis Léxico mediante Byte-Pair Encoding (BPE)}
+
+La tokenización genómica tradicional que utiliza $k$-meros superpuestos de longitud $k$ genera $N - k + 1$ tokens para una secuencia de longitud $N$. Este crecimiento lineal crea demandas de memoria prohibitivas al ingresar secuencias en modelos Transformer con complejidad de auto-atención $\mathcal{O}(L^2)$. Nuestro Lexer implementa un Tokenizador Neuronal basado en el algoritmo BPE, propuesto originalmente para traducción automática neuronal~\cite{b17} y posteriormente adaptado para el modelado de lenguaje genómico~\cite{b14}.
+
+\subsubsection{Entrenamiento del Vocabulario BPE}
+El vocabulario $V$ se inicializa con el conjunto de nucleótidos base: $V_0 = \{A, C, G, T, N\}$. Dado un corpus de entrenamiento de secuencias genómicas, la representación a nivel de caracteres se refina iterativamente. En cada paso de fusión $i$, se identifica el par adyacente más frecuente $\rho^*$:
+
+\begin{equation}
+\rho^* = \arg\max_{(t_a, t_b) \in \mathcal{P}} \text{freq}(t_a, t_b)
+\label{eq:bpe_merge}
+\end{equation}
+
+donde $\mathcal{P}$ es el conjunto de todos los pares de tokens adyacentes en la representación actual del corpus. El par $\rho^* = (t_a, t_b)$ se fusiona en un nuevo token compuesto $t_{new} = t_a \oplus t_b$, el cual se añade al vocabulario: $V_{i+1} = V_i \cup \{t_{new}\}$. Este proceso se repite hasta que $|V| = S_{vocab}$, donde $S_{vocab}$ es el tamaño de vocabulario objetivo. Mediante aprendizaje no supervisado, el analizador léxico descubre motivos biológicos recurrentes: codones, secuencias repetidas y señales reguladoras emergen como tokens fusionados de alta frecuencia.
+
+Como se ilustra en la Figura~\ref{fig:pipeline_frontend}, la fase de tokenización despacha bloques de E/S genómica a múltiples hilos de trabajo BPE en paralelo, los cuales se sincronizan mediante mutex al finalizar para agregarse en un único arreglo de enteros comprimido almacenado en el búfer VRAM/RAM.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{pipelines/graph_02 BPE Tokenization Pipeline-2026-06-21-223357.pdf}
+\caption{Pipeline de compilación frontend. Los hilos de trabajo BPE en paralelo procesan bloques de E/S genómica de forma concurrente, sincronizándose mediante mutex en un búfer de memoria compartida. La entrada DSL sigue una ruta de análisis sintáctico independiente a través del parser y el analizador semántico.}
+\label{fig:pipeline_frontend}
+\end{figure}
+
+\subsubsection{Análisis de Compresión de Tokens}
+Para la tokenización por $k$-meros con $k=3$, una secuencia de longitud $N$ produce $N - 2$ tokens. Nuestro tokenizador BPE produce $L_{sub}$ tokens, donde $L_{sub} \ll N$. El factor de compresión se define como:
+
+\begin{equation}
+\mathcal{C}_{BPE} = \frac{N - k + 1}{L_{sub}}
+\label{eq:compression}
+\end{equation}
+
+El impacto en la complejidad de la auto-atención es directo: el mapa de atención requiere $\mathcal{O}(L^2)$ de memoria para el procesamiento estándar con Transformer. BPE reduce esto a $\mathcal{O}(L_{sub}^2)$, donde $L_{sub} = N / \mathcal{C}_{BPE}$, lo que produce un factor de reducción de memoria de $\mathcal{C}_{BPE}^2$ para el cálculo de la atención.
+
+\subsection{Fase 2: Análisis Sintáctico y Construcción del AST}
+
+El Parser ingiere la corriente de tokens BPE y construye un Árbol de Sintaxis Abstracta (AST) jerárquico utilizando una gramática de máquina de estados biológica. En lugar de analizar una sintaxis de programación, el Parser implementa una gramática biológica que particiona la secuencia en regiones transcripcionalmente relevantes. Se definen las siguientes señales biológicas primarias:
+
+\begin{itemize}
+    \item \textbf{Codón de Inicio:} \texttt{ATG} — inicia una región codificante (Marco de Lectura Abierto, ORF).
+    \item \textbf{Codones de Parada:} \texttt{TAA}, \texttt{TAG}, \texttt{TGA} — terminan un ORF.
+\end{itemize}
+
+La máquina de estados opera sobre dos estados: $S_{non\_coding}$ y $S_{coding}$. Las reglas de transición son:
+\begin{enumerate}
+    \item \textbf{Activación:} $S_{non\_coding} \rightarrow S_{coding}$ cuando $\text{ATG} \in t.value$. Cierra la región activa \texttt{NonCodingRegion}, instancia \texttt{CodingRegion\_ORF}.
+    \item \textbf{Terminación:} $S_{coding} \rightarrow S_{non\_coding}$ cuando $\text{STOP} \in t.value$. Cierra el ORF activo, lo adjunta a la raíz del AST e instancia una nueva \texttt{NonCodingRegion}.
+\end{enumerate}
+
+Un desafío de ingeniería crítico surge en los límites de BPE: la estrategia de fusión voraz puede dividir los límites de los codones a lo largo de tokens adyacentes. El parser resuelve esto mediante verificaciones de contención de subcadenas (\texttt{codon in token.value}) en lugar de igualdad exacta de cadenas, garantizando robustez en todas las configuraciones de fusión.
+
+\subsection{Fases 3--6: Procesamiento de Middle-End y Backend}
+
+Las fases posteriores del compilador transforman el AST biológico en un payload tensorial optimizado, como se ilustra en la Figura~\ref{fig:pipeline_backend}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{pipelines/graph_03 BPE Tokenization Pipeline-2026-06-21-223257.pdf}
+\caption{Pipeline de middle-end y backend. La paralelización por antidiagonales en GPU despacha bloques de hilos para calcular la matriz de puntuación $H$ de forma concurrente a lo largo de cada antidiagonal $K$, seguido de una reducción paralela para la extracción de la puntuación máxima. El optimizador de fusión Triton y el pase PTDQ producen rutas de código separadas para GPU y CPU.}
+\label{fig:pipeline_backend}
+\end{figure}
+
+\subsubsection{Fase 3: Análisis Semántico y Alineamiento Paralelo en GPU}
+
+El Analizador Semántico recorre el AST en post-orden y calcula dos puntuaciones de alineamiento biológicamente significativas para cada ORF identificado: la puntuación de alineamiento local Smith-Waterman $S_{SW}$ y la puntuación de alineamiento global Needleman-Wunsch $S_{NW}$, utilizando un motivo de referencia derivado del corpus de entrenamiento. Ambas se calculan utilizando el mismo kernel de paralelización en GPU por antidiagonales.
+
+Para una matriz de alineamiento $H$ de dimensiones $M \times N$ (donde $M$ y $N$ son las longitudes de las dos secuencias), las celdas a lo largo de la misma antidiagonal $k$ satisfacen la restricción $i + j = k$. Esto rinde el conjunto de celdas calculables de forma independiente:
+
+\begin{equation}
+\mathcal{D}_k = \{(i, j) \mid i + j = k,\ 1 \leq i \leq M,\ 1 \leq j \leq N\}
+\label{eq:antidiag}
+\end{equation}
+
+Para cada antidiagonal $k$, nuestro kernel despacha una operación vectorizada de PyTorch. Dados los arreglos de posiciones con índice 1 $\mathbf{i} = [i_{min}, \ldots, i_{max}]$ y $\mathbf{j} = k - \mathbf{i}$, la recurrencia se calcula como:
+
+\begin{align}
+\text{score}_{diag} &= \mathbf{1}[s_1[\mathbf{i}-1] = s_2[\mathbf{j}-1]] \cdot m + \mathbf{1}[\cdot] \cdot \mu \label{eq:sw_score}\\
+H[\mathbf{i}, \mathbf{j}] &= \max\big(0,\, H[\mathbf{i}-1, \mathbf{j}-1] + \text{score}_{diag},\notag\\
+&\quad\quad H[\mathbf{i}-1, \mathbf{j}] + g,\, H[\mathbf{i}, \mathbf{j}-1] + g\big) \label{eq:sw_recurrence}
+\end{align}
+
+donde $m$ es la puntuación de coincidencia, $\mu$ la penalización por desajuste y $g$ la penalización por hueco (gap). El truncamiento inferior $\max(\cdot, 0)$ impone la semántica de alineamiento local (Smith-Waterman). Para Needleman-Wunsch, se remueve el truncamiento inferior y las filas/columnas límite se inicializan en $g \cdot k$. El vector de contexto biológico entregado al Transformer es:
+
+\begin{equation}
+\mathbf{c} = [f_{GC},\ S_{SW},\ S_{NW}] \in \mathbb{R}^3
+\label{eq:context_vector}
+\end{equation}
+
+donde $f_{GC}$ es la fracción de contenido GC del ORF, calculada como la proporción de nucleótidos G y C.
+
+\subsubsection{Fase 4: Generación de Representación Intermedia (IR)}
+Los nodos del AST validados se traducen en representaciones numéricas \texttt{TensorIR}: los IDs de los tokens se convierten en un tensor contiguo de enteros de forma $(\text{seq\_len},)$ utilizando el vocabulario BPE aprendido, y el vector de contexto $\mathbf{c}$ se almacena como un tensor float32 de forma $(3,)$.
+
+\subsubsection{Fase 5: Optimización de Cuantización}
+Las secuencias de tokens enteros se cuantizan opcionalmente a \texttt{INT8} para reducir el consumo de ancho de banda de memoria para la evaluación neuronal posterior. Esto representa un análogo en tiempo de compilación a la Cuantización Dinámica Posterior al Entrenamiento, reduciendo el tamaño de la representación intermedia en 4$\times$ en comparación con FP32.
+
+\subsubsection{Fase 6: Generación de Código Objeto}
+La fase final da formato a las representaciones tensoriales cuantizadas en arreglos contiguos por lotes, generando el payload de ejecución consumido por el Runtime de Inferencia Neuronal.
+
+\subsection{Motor de Red Neuronal en Tiempo de Ejecución}
+
+El runtime de inferencia del NGC despliega un \textbf{Hybrid Nucleic Transformer}, como se detalla en la Figura~\ref{fig:pipeline_runtime}. Esta arquitectura combina la capacidad de extracción de características locales de la convolución 1D con el modelado de dependencias globales de la auto-atención multicabezal, una combinación que ha demostrado superar a ambas modalidades de forma independiente en tareas de clasificación genómica~\cite{b7}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{pipelines/graph_04 BPE Tokenization Pipeline-2026-06-21-223033.pdf}
+\caption{Pipeline del Runtime del Motor Neuronal. Las incrustaciones de tokens BPE se mejoran con codificación posicional antes de ingresar al mecanismo de Auto-Atención Multicabezal, donde $N$ cabezas de atención calculan productos matriciales independientes de Query-Key-Value en paralelo. Las características del contexto biológico (puntuaciones GC, SW, NW) se inyectan en la capa de fusión de contexto antes de la clasificación sigmoide final.}
+\label{fig:pipeline_runtime}
+\end{figure}
+
+\subsubsection{Arquitectura del Hybrid Nucleic Transformer}
+
+El modelo recibe como entrada una matriz de incrustación de tokens $\mathbf{X} \in \mathbb{R}^{L_{sub} \times D}$, donde $D$ es la dimensión de incrustación. Una capa convolucional 1D extrae características de motivos de $n$-gramas locales, seguida por un bloque de auto-atención multicabezal:
+
+\begin{equation}
+\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^T}{\sqrt{D_k}}\right)V
+\label{eq:attention}
+\end{equation}
+
+donde $Q = XW_Q$, $K = XW_K$, $V = XW_V \in \mathbb{R}^{L_{sub} \times D_k}$, y $D_k = D / H$ es la dimensión por cabeza para $H$ cabezas de atención. Las $H$ cabezas calculan sus respectivos mapas de atención en paralelo (Figura~\ref{fig:pipeline_runtime}), permitiendo la captura simultánea de múltiples patrones de dependencia biológica distintos.
+
+Después del pooling promedio global, la representación de la secuencia $\mathbf{z} \in \mathbb{R}^D$ se concatena con el vector de contexto biológico $\mathbf{c} \in \mathbb{R}^3$:
+
+\begin{equation}
+\mathbf{z}_{fused} = [\mathbf{z}\ \|\ \mathbf{c}] \in \mathbb{R}^{D+3}
+\label{eq:fusion}
+\end{equation}
+
+Esta representación fusionada se pasa a través de un clasificador MLP de 2 capas con activación GELU y dropout, produciendo un logit escalar. Una activación sigmoide mapea esto a una probabilidad $p \in (0,1)$, donde $p > 0.5$ indica la clasificación como una región de \emph{Gen Altamente Activo / Funcional}.
+
+\subsubsection{Backends de Ejecución Adaptativos al Hardware}
+
+El runtime admite tres modos de ejecución en hardware, seleccionados a través de directivas DSL:
+
+\begin{enumerate}
+    \item \textbf{CPU Vanilla (FP32):} Inferencia estándar en PyTorch. Sirve como línea de base para la comparación de latencia.
+    \item \textbf{CPU PTDQ (INT8):} Se aplica Cuantización Dinámica Posterior al Entrenamiento a todos los módulos \texttt{nn.Linear} en tiempo de ejecución utilizando \texttt{torch.ao.quantization.quantize\_dynamic}, convirtiendo las matrices de pesos a una representación de enteros de 8 bits.
+    \item \textbf{Triton JIT + AMP (GPU FP16):} El modelo se compila mediante \texttt{torch.compile} utilizando el modo \texttt{reduce-overhead}, el cual invoca el JIT de Triton para fusionar operaciones matriciales en kernels CUDA nativos. La ejecución se realiza bajo \texttt{torch.autocast} en FP16, habilitando la aceleración por Tensor Cores de NVIDIA.
+\end{enumerate}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Configuración Experimental}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Entorno de Hardware y Software}
+
+Todos los experimentos se ejecutaron en una estación de trabajo aislada. La Tabla~\ref{tab:hardware} detalla el entorno preciso de hardware y software para garantizar la reproducibilidad. El compilador y el runtime están implementados exclusivamente en Python y PyTorch, sin dependencias de librerías bioinformáticas externas.
+
+\begin{table}[!h]
+\caption{Especificaciones de Hardware y Software}
+\label{tab:hardware}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Componente} & \textbf{Especificación} \\
+\hline
+CPU & Intel Core i5-13420H \\
+GPU & NVIDIA GeForce RTX 4050 Laptop (6GB VRAM, Ada Lovelace) \\
+Memoria del Sistema & 24 GB DDR5 \\
+Versión de CUDA & 12.6 \\
+Sistema Operativo & Ubuntu 24.04 LTS \\
+PyTorch / Triton & 2.12.0 / 3.7.0 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Metodología de Evaluación}
+
+Se realizaron tres experimentos de benchmark independientes utilizando temporización de alta resolución mediante \texttt{time.perf\_counter}. Para garantizar una rigurosa validez biológica, los datos sintéticos se reemplazaron por el genoma de referencia de \textit{Escherichia coli} str. K-12 substr. MG1655 (NCBI Reference Sequence: NC\_000913.3), que comprende $\sim$4.64 millones de pares de bases.
+
+\subsubsection{Benchmark 1: Compresión BPE vs. Tokenización K-mero}
+Se utilizó un segmento de secuencia de longitud $N = 50{,}000$ pb extraído del genoma de \textit{E.~coli}. El tokenizador BPE...
+
+\subsubsection{Benchmark 2: Escalabilidad de Latencia de Alineamiento}
+Los alineamientos de secuencias se ejecutaron comparando un bucle anidado ingenuo en Python contra nuestro kernel PyTorch paralelo en GPU. Para demostrar la escalabilidad, se probaron dos configuraciones de matrices: una matriz estándar de $500 \times 500$, y una matriz masiva de $5000 \times 5000$.
+
+\subsubsection{Benchmark 3: Inferencia Neuronal, Memoria y Rendimiento Predictivo}
+El Hybrid Nucleic Transformer (dim de incrustación $D=64$, 4 cabezas de atención, dim oculta $=128$, $S_{vocab}=200$) se evaluó en un lote de 32 secuencias de longitud 1024 bajo tres backends de ejecución. Para capturar confianza estadística, la latencia se midió a lo largo de 5 ejecuciones independientes. Los experimentos en GPU se realizaron de forma nativa en la RTX 4050, separando el sobrecosto de compilación en arranque en frío de la inferencia sostenida en arranque en caliente. Además, se definió una tarea biológica de clasificación de Marcos de Lectura Abiertos (ORF) auténticos sobre secuencias de \textit{E.~coli}. Se evaluaron tres arquitecturas (CNN Pura, Transformer Puro y Transformer Híbrido) para extraer métricas de rendimiento predictivo.
+
+\subsection{Métricas de Evaluación}
+
+\subsubsection{Relación de Compresión}
+Definida como la proporción de tokens producidos por la tokenización por $k$-meros respecto a los tokens producidos por BPE (Ecuación~\ref{eq:compression}). Una relación mayor que 1 indica que BPE produce una representación más compacta.
+
+\subsubsection{Aceleración de Alineamiento}
+La aceleración de latencia $S_p$ de la implementación vectorizada con respecto a la línea de base secuencial:
+
+\begin{equation}
+S_p = \frac{T_{naive}}{T_{vectorized}}
+\label{eq:speedup}
+\end{equation}
+
+\subsubsection{Reducción de Latencia de Inferencia}
+El porcentaje de reducción en la latencia de la pasada hacia adelante (forward pass) de PTDQ con respecto a CPU vanilla:
+
+\begin{equation}
+\Delta_{PTDQ} = \frac{T_{CPU} - T_{PTDQ}}{T_{CPU}} \times 100\%
+\label{eq:ptdq_reduction}
+\end{equation}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Resultados y Discusión}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Benchmark 1: Compresión de Tokenización BPE}
+
+La Tabla~\ref{tab:bpe} y la Figura~\ref{fig:bpe_compression} presentan los resultados del benchmark de compresión de tokenización.
+
+\begin{table}[!t]
+\caption{Compresión BPE vs. Tokenización por 3-meros (\textit{E. coli}, $N = 50{,}000$ pb)}
+\label{tab:bpe}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{Tokenizador} & \textbf{Longitud Arreglo Tokens} & \textbf{Relación de Compresión} \\
+\hline
+$k$-mero ($k=3$) & 49,998 & 1.00$\times$ (Línea de base) \\
+BPE (NUESTRO, $S_{vocab}=200$) & \textbf{14,844} & \textbf{3.37$\times$} \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{../../benchmarks/results/bpe_compression.png}
+\caption{Comparación del tamaño del arreglo de tokens para una secuencia de \textit{E. coli} de 50,000 pb. BPE logra un factor de compresión de 3.37$\times$, reduciendo la complejidad de auto-atención de $\mathcal{O}(N^2) \approx 2.5 \times 10^9$ a $\mathcal{O}(L_{sub}^2) \approx 2.2 \times 10^8$ operaciones.}
+\label{fig:bpe_compression}
+\end{figure}
+
+El tokenizador BPE redujo el arreglo de tokens de 49,998 (3-meros) a 14,844 tokens, logrando una relación de compresión de $\mathcal{C}_{BPE} = 3.37\times$ (Ecuación~\ref{eq:compression}). La reducción correspondiente en la complejidad de memoria de auto-atención es de $\mathcal{C}_{BPE}^2 \approx 11.3\times$, reduciendo el mapa de atención de aproximadamente $2.50 \times 10^9$ a $2.20 \times 10^8$ celdas para esta longitud de secuencia. Este resultado es consistente con los hallazgos reportados en DNABERT-2~\cite{b14}, donde se reportaron factores de compresión BPE de 3--8$\times$ en datos del genoma humano, validando que nuestro lexer BPE aprende patrones de subpalabras biológicamente estructurados de forma nativa a partir de datos de \textit{E. coli}.
+
+\subsection{Benchmark 2: Latencia de Alineamiento Smith-Waterman}
+
+Los resultados de escalado de latencia de alineamiento se presentan en la Tabla~\ref{tab:alignment}. Para matrices pequeñas ($500 \times 500$), la implementación secuencial ingenua en Python es artificialmente más rápida debido a que el sobrecosto de despacho del kernel de PyTorch $\mathcal{O}(1)$ domina el tiempo de ejecución submilisegundo. Sin embargo, este paradigma se invierte por completo para matrices a gran escala ($5000 \times 5000$). La implementación secuencial colapsa, activando un tiempo de espera (timeout $>60$ s), mientras que el kernel PyTorch antidiagonal acelerado por GPU despacha fluidamente la carga de trabajo en solo 2.68 segundos. Esto demuestra que la aceleración por GPU se vuelve ventajosa exclusivamente para alineamientos a gran escala.
+
+\begin{table}[!t]
+\caption{Escalado de Latencia de Alineamiento Smith-Waterman}
+\label{tab:alignment}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{Tamaño Matriz} & \textbf{Python Ingenuo (Iterativo)} & \textbf{PyTorch Antidiagonal (GPU)} \\
+\hline
+$500 \times 500$ & 44.80 ms & 603.15 ms$^*$ \\
+$5000 \times 5000$ & TIMEOUT ($>60,000$ ms) & \textbf{2,685.05 ms} \\
+\hline
+\multicolumn{3}{p{0.9\linewidth}}{\footnotesize $^*$El sobrecosto de despacho de tensores en PyTorch limita el rendimiento para matrices pequeñas. Para alineamientos a gran escala ($5000 \times 5000$), el enfoque en GPU finaliza en $\sim$2.6 segundos mientras que el Python secuencial colapsa fundamentalmente.}\\
+\end{tabular}%
+}
+\end{table}
+
+La implementación iterativa ingenua en Python logró 44.80 ms para una matriz de alineamiento de 500$\times$500. El kernel antidiagonal de PyTorch registró 603.15 ms en CPU, revelando una importante observación práctica: el beneficio del despacho de tensores de PyTorch para este problema emerge únicamente en dimensiones de matriz mayores. Al escalar a una matriz masiva de $5000 \times 5000$, la implementación iterativa en Python colapsó por completo (timeout $>60$ segundos), mientras que el cálculo antidiagonal en GPU se completó en unos estables 2,685.05 ms. Esto demuestra explícitamente la naturaleza indispensable de la vectorización en GPU para consultas de alineamiento a escala de producción.
+
+\subsection{Benchmark 3: Estudio de Ablación de Latencia de Inferencia}
+
+La Tabla~\ref{tab:hw_ablation} y la Figura~\ref{fig:inference} presentan los resultados de la ablación de hardware para el Hybrid Nucleic Transformer.
+
+\begin{table}[!t]
+\caption{Estudio de Ablación de Hardware --- Latencia de Inferencia de HybridNucleicTransformer (Lote=32, Seq=1024)}
+\label{tab:hw_ablation}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Backend} & \textbf{Precisión} & \textbf{Latencia ($\pm \sigma$ ms)} & \textbf{$\Delta$ vs Línea de Base} \\
+\hline
+CPU Vanilla & FP32 & 387.84 $\pm$ 33.87 & Línea de Base \\
+CPU PTDQ (Nuestro) & INT8 & 367.58 $\pm$ 13.30 & \textbf{$-5.2\%$} \\
+Triton JIT + AMP (GPU Frío) & FP16 & 13,581.55 & N/A \\
+Triton JIT + AMP (GPU Caliente) & FP16 & \textbf{1.70 $\pm$ 0.20} & \textbf{$-99.5\%$} \\
+\hline
+\multicolumn{4}{p{0.9\linewidth}}{\footnotesize $^{*}$El arranque en frío de la GPU incluye el sobrecosto de compilación JIT por única vez. El rendimiento sostenido (Caliente) logra una ejecución sub-2 ms en hardware RTX 4050.}\\
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{../../benchmarks/results/inference_latency.png}
+\caption{Latencia de inferencia entre backends en NVIDIA RTX 4050. PTDQ logra una reducción de latencia del 5.2\% sobre CPU FP32. Si bien el arranque en frío de la GPU incurre en sobrecosto de compilación JIT ($\sim$13.5s), el rendimiento sostenido en caliente demuestra una reducción masiva en la latencia (1.70 ms). Nótese la escala logarítmica.}
+\label{fig:inference}
+\end{figure}
+
+\subsubsection{Efectividad de la Cuantización PTDQ}
+PTDQ redujo la latencia de inferencia en CPU de 387.84 ms a 367.58 ms, una mejora empírica del 5.2\% sin reentrenamiento del modelo. Esto establece la cuantización INT8 como una estrategia de optimización efectiva para despliegues exclusivos en CPU.
+
+\subsubsection{Utilización Máxima de Memoria}
+
+La Tabla~\ref{tab:memory} detalla la huella de memoria máxima durante el benchmark de inferencia.
+
+\begin{table}[!h]
+\caption{Uso Máximo de Memoria por Backend de Hardware}
+\label{tab:memory}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Backend de Ejecución} & \textbf{Memoria Máxima (MB)} \\
+\hline
+CPU Vanilla (FP32) & 16.19 MB \\
+CPU PTDQ (INT8) & \textbf{4.05 MB} \\
+Triton JIT + AMP (GPU FP16) & 36.57 MB \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+El backend PTDQ INT8 reduce drásticamente la huella de memoria en CPU de 16.19 MB a solo 4.05 MB, demostrando su valor crítico para pipelines bioinformáticos desplegados en bordes (edge) donde la memoria RAM está strictly limitada. La memoria de GPU FP16 incluye el sobrecosto de asignación del contexto CUDA necesario (36.57 MB).
+
+\subsubsection{Ablación Arquitectónica en ORFs Auténticos}
+Para validar el aprendizaje biológico, construimos un conjunto de datos de 8,000 Marcos de Lectura Abiertos (ORFs) auténticos y regiones no codificantes aleatorias del genoma de \textit{E.~coli}. Entrenamos tres arquitecturas utilizando la salida del compilador NGC y las evaluamos con una división de entrenamiento/prueba de 80/20. La Tabla~\ref{tab:ablation} presenta los puntajes F1 en el conjunto de prueba.
+
+\begin{table}[!h]
+\caption{Ablación Arquitectónica en Clasificación de ORFs de \textit{E. coli} ($N=8000$)}
+\label{tab:ablation}
+\centering
+\resizebox{0.7\columnwidth}{!}{%
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Arquitectura} & \textbf{F1-Score} \\
+\hline
+CNN Pura & 0.9215 \\
+Transformer Puro & 0.8879 \\
+Hybrid Transformer & \textbf{0.9231} \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+Al escalar el conjunto de datos a $N=8000$ secuencias y garantizar un mapeo determinista de tokens biológicos, los modelos convergen exitosamente en motivos genómicos. El Transformer Puro se queda ligeramente atrás (0.8879) debido a su falta de sesgo inductivo local, requiriendo más datos para estabilizar completamente la auto-atención en secuencias de 1,024 de longitud. La arquitectura híbrida aprovecha con éxito su capa convolucional 1D para inyectar sesgos estructurales locales antes de la atención global, logrando el mayor rendimiento predictivo (0.9231) y superando ligeramente a la CNN Pura (0.9215). Esta prueba de concepto empírica demuestra la capacidad del NGC para compilar y entrenar arbitrariamente diversos modelos topológicos directamente sobre secuencias biológicas reales, logrando una precisión altamente competitiva mientras mantiene abstracciones a nivel de compilador.
+
+\subsubsection{Análisis de Arranque en Frío vs. Caliente en GPU JIT}
+Para evaluar con precisión la aceleración de hardware en la NVIDIA RTX 4050, desacoplamos la penalización por compilación JIT del rendimiento sostenido. La latencia de inferencia sostenida (media $\pm$ desv. estándar en 5 ejecuciones) dio como resultado $387.84 \pm 33.87$ ms para CPU FP32, $367.58 \pm 13.30$ ms para PTDQ INT8, y $1.70 \pm 0.20$ ms para Triton JIT GPU FP16. Esta aceleración extrema está impulsada por los Tensor Cores FP16 dentro de la arquitectura Ada Lovelace. \textit{Nota: Esta comparación de hardware tiene como objetivo evaluar los backends de despliegue en lugar de aislar mejoras arquitectónicas.}
+
+\subsection{Comparación de Complejidad Algorítmica}
+
+La Tabla~\ref{tab:complexity} proporciona un resumen de complejidad teórica de los componentes clave del NGC frente a las alternativas clásicas.
+
+\begin{table}[!t]
+\caption{Complejidad Algorítmica: Enfoques Clásicos vs. Componentes NGC}
+\label{tab:complexity}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|l|c|c|}
+\hline
+\textbf{Componente} & \textbf{Algoritmo} & \textbf{Tiempo} & \textbf{Espacio} \\
+\hline
+\multirow{2}{*}{Tokenizador} & $k$-mero (Clásico) & $\mathcal{O}(L)$ & $\mathcal{O}(L \cdot |V|)$ \\
+                           & BPE (Nuestro) & $\mathcal{O}(L \log L)$ & $\mathcal{O}(L_{sub} \cdot |V|)$ \\
+\hline
+\multirow{2}{*}{Alineamiento} & S-W Secuencial & $\mathcal{O}(MN)$ & $\mathcal{O}(MN)$ \\
+                           & Antidiagonal (Nuestro) & $\mathcal{O}(M+N)^{\dagger}$ & $\mathcal{O}(\min(M,N))^{\dagger}$ \\
+\hline
+\multirow{2}{*}{Inferencia} & LSTM/RNN & $\mathcal{O}(L)$ & $\mathcal{O}(1)$ \\
+                           & Transformer (Nuestro) & $\mathcal{O}(L_{sub}^2 D)$ & $\mathcal{O}(L_{sub}^2)$ \\
+\hline
+\multicolumn{4}{p{\linewidth}}{\footnotesize $^{\dagger}$Tiempo de ejecución paralelo en GPU; el tiempo de reloj secuencial es de $\mathcal{O}(M+N)$ antidiagonales. $L_{sub} \ll L$ debido a BPE; $|V|$ es el tamaño del vocabulario; $D$ es la dimensión de incrustación.}\\
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Comparación de Características con el Estado del Arte}
+
+La Tabla~\ref{tab:features} contextualiza el NGC frente a los principales frameworks relacionados en términos de capacidades soportadas.
+
+\begin{table}[!t]
+\caption{Comparación de Características Frente a Frameworks Bioinformáticos del Estado del Arte}
+\label{tab:features}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Framework} & \textbf{Tokenización} & \textbf{Alineamiento GPU} & \textbf{Motor DSL} & \textbf{Cuantización} \\
+\hline
+Seq~\cite{b1} & $k$-mero & No & Sí & No \\
+DNABERT-2~\cite{b14} & BPE & Sí (Atención) & No & No \\
+Nucleotide Trans.~\cite{b6} & $k$-mero / BPE & Sí (Atención) & No & No \\
+\textbf{NGC (Nuestro)} & \textbf{BPE} & \textbf{Sí (Antidiagonal)} & \textbf{Sí} & \textbf{Sí (PTDQ)} \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+Como se muestra en la Tabla~\ref{tab:features}, el NGC se posiciona de manera única frente a los frameworks del estado del arte al unir simultáneamente compilación e inteligencia. Mientras que DNABERT-2~\cite{b14} sobresale en el modelado de lenguaje a través de BPE, carece de una interfaz DSL y de herramientas de alineamiento. Por el contrario, Seq~\cite{b1} proporciona una compilación excepcional pero opera completamente sin inteligencia neuronal u optimizaciones BPE. El NGC sintetiza estos vectores en un pipeline cohesivo.
+
+\subsection{Validación del Pipeline de Extremo a Extremo}
+
+Para validar el pipeline completo de seis fases, se procesaron dos casos de prueba FASTA a través de todo el stack del NGC:
+
+\begin{table}[!t]
+\caption{INFERENCIA NGC DE EXTREMO A EXTREMO EN ENTRADA FASTA DE \textit{E. coli}}
+\label{tab:e2e}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{|c|c|c|l|}
+\hline
+\textbf{Bloque} & \textbf{Tipo de Región} & \textbf{Prob. $p$} & \textbf{Clasificación} \\
+\hline
+Bloque 1 & CodingRegion\_ORF & 0.5434 & Región Estructural Estándar \\
+Bloque 2 & CodingRegion\_ORF & 0.5886 & Gen Altamente Activo / Funcional \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+El Bloque 2 (Tabla~\ref{tab:e2e}) identifica con éxito una región flanqueada por un espaciador poli-T como un gen funcional altamente activo con una probabilidad de 0.5886. Esto valida que el manejo de límites entre el BPE y el Parser (contención de codones por subcadenas) desambigua correctamente los límites de ORF incluso en presencia de artefactos de fusión voraz.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section*{Agradecimientos}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Esta investigación fue apoyada por la Escuela Profesional de Ciencia de la Computación de la Universidad Nacional de San Agustín de Arequipa (UNSA). Los autores agradecen a las comunidades de código abierto detrás de PyTorch y Triton por proporcionar la infraestructura fundamental sobre la cual se construye este trabajo.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusión}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Este artículo presentó el Neural Genomics Compiler (NGC), un framework de compilación modular de seis fases que cierra la brecha entre la ejecución de un DSL bioinformático de alto rendimiento y la inferencia neuronal basada en el estado del arte. Tres contribuciones núcleo se validaron empíricamente: (1) tokenización léxica BPE que logra una relación de compresión de 3.37$\times$ en secuencias de \textit{E. coli}, reduciendo la complejidad de auto-atención del Transformer en $\sim$11.3$\times$; (2) un kernel de alineamiento Smith-Waterman y Needleman-Wunsch antidiagonal en GPU implementado en PyTorch que demuestra estabilidad superior a gran escala ($5000 \times 5000$); y (3) un runtime Hybrid Nucleic Transformer con tres backends de hardware, donde la cuantización PTDQ ofrece una mejora de latencia en CPU medida del 5.2\% sin reentrenamiento, y la compilación Triton JIT proporciona una latencia de inferencia sostenida sub-2 ms en hardware RTX 4050.
+
+La arquitectura del NGC está posicionada de forma única en la intersección del diseño de compiladores, la computación en GPU y el aprendizaje profundo genómico. En comparación con Seq~\cite{b1}/Codon~\cite{b2}, añade inferencia neuronal nativa. En comparación con CUDASW++4.0~\cite{b10}, añade programabilidad DSL y semántica de clasificación. En comparación con el Nucleotide Transformer~\cite{b6}, añade optimización en tiempo de compilación y despliegue adaptativo al hardware.
+
+El trabajo futuro se centrará en: (1) extender el entrenamiento de BPE a corpora de genomas de referencia completos (por ejemplo, el genoma NCBI RefSeq de \emph{E.~coli} K-12 de 4.6 Mpb) para validar el descubrimiento de motivos biológicos a escala; (2) implementar kernels personalizados en Triton para la pasada de alineamiento antidiagonal para eliminar el sobrecosto de despacho de tensores en tamaños de matriz pequeños; y (3) incorporar entrenamiento consciente de la cuantización (QAT) para recuperar cualquier pérdida de precisión bajo cuantización INT8 para despliegue en producción.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{thebibliography}{00}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\bibitem{b1} A. Shajii, N. Numanagić, A. R. Leighton, H. Greenyer, P. Misra, C. Olston, y S. Amarasinghe, ``Seq: a high-performance language for bioinformatics,'' \textit{Proc. ACM Program. Lang.}, vol. 3, no. OOPSLA, pp. 125:1--125:29, Oct. 2019, doi: 10.1145/3360551.
+
+\bibitem{b2} A. Shajii y L. Ramirez, ``Codon: A Compiler for High-Performance Pythonic DSLs,'' en \textit{Proc. 32nd ACM SIGPLAN Int. Conf. Compiler Construction (CC)}, 2023, pp. 1--12, doi: 10.1145/3578360.3580275.
+
+\bibitem{b3} A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, e I. Polosukhin, ``Attention is all you need,'' en \textit{Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, pp. 5998--6008, 2017.
+
+\bibitem{b4} Y. Zhu, Z. Liu, Y. Liu, Z. Ji, y D.-J. Yu, ``ULDNA: integrating unsupervised multi-source language models with LSTM-attention network for high-accuracy protein--DNA binding site prediction,'' \textit{Briefings Bioinf.}, vol. 25, no. 2, pp. 1--13, 2024, doi: 10.1093/bib/bbae040.
+
+\bibitem{b5} J. Ji, Z. Zhou, S. Liu, y J. Davuluri, ``DNABERT: pre-trained bidirectional encoder representations from transformers model for DNA-language in genome,'' \textit{Bioinformatics}, vol. 37, no. 15, pp. 2112--2120, 2021, doi: 10.1093/bioinformatics/btab083.
+
+\bibitem{b6} H. Dalla-Torre, L. Gonzalez, J. Mendoza-Revilla, N. Carranza, A. H. Grzywaczewski, F. Oteri, C. Dallago, E. Trop, H. de la Rosa Pérez, B. Sirelkhatim, G. Richard, M. Skwark, K. Beguir, M. Lopez, y T. Pierrot, ``The Nucleotide Transformer: building and evaluating robust foundation models for human genomics,'' \textit{bioRxiv}, 2023, doi: 10.1101/2023.01.11.523679.
+
+\bibitem{b7} Y. He, X. Yang, F. Guo, H. Li, y S. Wang, ``Nucleic Transformer: deep learning on DNA sequences,'' \textit{Bioinformatics}, vol. 39, no. 1, 2023, doi: 10.1093/bioinformatics/btac800.
+
+\bibitem{b8} T. F. Smith y M. S. Waterman, ``Identification of common molecular subsequences,'' \textit{J. Mol. Biol.}, vol. 147, no. 1, pp. 195--197, 1981, doi: 10.1016/0022-2836(81)90087-5.
+
+\bibitem{b9} S. B. Needleman y C. D. Wunsch, ``A general method applicable to the search for similarities in the amino acid sequence of two proteins,'' \textit{J. Mol. Biol.}, vol. 48, no. 3, pp. 443--453, 1970, doi: 10.1016/0022-2836(70)90057-4.
+
+\bibitem{b10} B. Schmidt y A. Hildebrandt, ``CUDASW++4.0: ultra-fast GPU-based Smith-Waterman protein sequence database search with DPX hardware instructions,'' \textit{Briefings Bioinf.}, vol. 24, no. 3, 2023, doi: 10.1093/bib/bbad151.
+
+\bibitem{b11} H. Shao y J. Ruan, ``BSAlign: a library for nucleotide sequence alignment,'' \textit{Genomics Proteomics Bioinf.}, 2024, doi: 10.1093/gpbjnl/qzae025.
+
+\bibitem{b12} PyTorch Foundation, ``Introduction to quantization on PyTorch,'' \textit{PyTorch Blog}, 2019. [En línea]. Disponible en: \url{https://pytorch.org/blog/introduction-to-quantization-on-pytorch/}
+
+\bibitem{b13} J. Kluska, J. Klimek, y M. Bereta, ``QAttn: Efficient GPU Kernels for mixed-precision Attention,'' \textit{ACM Trans. Archit. Code Optim.}, vol. 21, no. 1, pp. 1--22, 2024.
+
+\bibitem{b14} Z. Zhou, Y. Ji, W. Li, P. Dutta, R. Davuluri, y H. Liu, ``DNABERT-2: efficient foundation model and benchmark for multi-species genome,'' en \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2024.
+
+\bibitem{b15} V. Awan, M. Misra, y P. Satyal, ``ADEPT: a domain independent sequence alignment strategy for GPU architectures,'' \textit{BMC Bioinf.}, vol. 21, pp. 1--21, 2020, doi: 10.1186/s12859-020-03720-1.
+
+\bibitem{b16} F. Massa, G. Lezama, y M. Ansel, ``TorchDynamo: an optimizing compiler for PyTorch programs,'' en \textit{Proc. Machine Learning Syst. (MLSys)}, 2022.
+
+\bibitem{b17} P. Gage, ``A new algorithm for data compression,'' \textit{C Users J.}, vol. 12, no. 2, pp. 23--38, 1994.
+
+\bibitem{b18} C. R. Harris, K. J. Millman, S. J. van der Walt \emph{et al.}, ``Array programming with NumPy,'' \textit{Nature}, vol. 585, pp. 357--362, 2020, doi: 10.1038/s41586-020-2649-2.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,16 @@
+{
+    "hardware_detected": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "batch_size": 32,
+    "sequence_length": 1024,
+    "results_ms": {
+        "vanilla_cpu_fp32": 329.75,
+        "quantized_cpu_int8": 317.28,
+        "triton_gpu_cold_fp16": 3505.35,
+        "triton_gpu_warm_fp16": 2.0
+    },
+    "speedups": {
+        "ptdq_vs_cpu": "3.78% reduction",
+        "gpu_warm_vs_cpu": "99.39% reduction",
+        "gpu_warm_speedup": "165.01x faster"
+    }
+}

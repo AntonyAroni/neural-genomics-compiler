@@ -1,0 +1,28 @@
+\section{Ejemplos Prácticos y Sintaxis}
+
+El lenguaje \texttt{.compseq} utiliza una sintaxis declarativa diseñada para biólogos, permitiendo abstraer la complejidad computacional sin escribir código base.
+
+\subsection{Declaración de Secuencias y Archivos FASTA}
+Puede definir secuencias directamente en el código o cargarlas de un archivo físico (FASTA):
+\begin{lstlisting}
+SEQUENCE objetivo = "ATGCGTAC"
+LOAD FASTA "test.fasta" INTO genoma
+\end{lstlisting}
+
+\subsection{Alineamientos Biológicos}
+El sistema soporta alineamientos globales (Needleman-Wunsch) y locales (Smith-Waterman), los cuales son acelerados automáticamente en hardware (GPU) utilizando procesamiento anti-diagonal:
+\begin{lstlisting}
+COMPARE genoma_1 AND genoma_2 USING GLOBAL_ALIGNMENT
+COMPARE genoma_2 AND genoma_3 USING LOCAL_ALIGNMENT
+\end{lstlisting}
+
+\subsection{Predicción Neuronal y Control de Hardware}
+Para compilar y evaluar las secuencias en el Transformer Híbrido, utilice la directiva \texttt{PREDICT}. Además, puede cambiar el dispositivo de ejecución al vuelo utilizando directivas de \textit{Scheduling} explícito:
+\begin{lstlisting}
+// Ejecucion estandar (Por defecto usara GPU si hay CUDA disponible)
+PREDICT FUNCTION FOR genoma_1
+
+// Forzar el cambio a CPU (Activa cuantizacion estatica INT8 - PTDQ)
+SCHEDULE ON CPU
+PREDICT FUNCTION FOR genoma_2
+\end{lstlisting}

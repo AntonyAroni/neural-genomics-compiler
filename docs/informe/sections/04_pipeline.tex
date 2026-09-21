@@ -1,0 +1,88 @@
+\section{Pipeline del Compilador Propuesto (Arquitectura Modular Avanzada)}
+El diseño del Neural Tokenizer Compiler adopta una arquitectura modular vanguardista inspirada en LLVM. Cuenta con múltiples "Front-Ends" unificados hacia un "Back-End" de Deep Learning. Soporta tanto el análisis masivo de genomas en bruto (archivos \texttt{.fasta}) como la ejecución interactiva a través de un Lenguaje de Dominio Específico (DSL) creado explícitamente para bioinformáticos, denominado \texttt{.compseq}.
+
+\subsection{Fase 1: Front-End Dual y Análisis Léxico (Scanner con BPE)}
+El análisis léxico o escaneo en el compilador genómico propuesto representa un cambio de paradigma respecto a las aproximaciones tradicionales de bioinformática clásica (como el compilador Seq), las cuales tokenizan secuencias basándose en $k$-meros fijos superpuestos de tamaño $k$. El enfoque convencional genera una redundancia masiva de datos (una secuencia de longitud $N$ produce $N - k + 1$ tokens), lo que incrementa exponencialmente los requerimientos de memoria y procesamiento al alimentar modelos de aprendizaje profundo.
+
+Para solventar esta ineficiencia, nuestro compilador implementa un \textbf{Neural Tokenizer} basado en \textbf{Byte-Pair Encoding (BPE)}, el estándar de oro en el procesamiento de lenguaje natural aplicado a genómica (como en DNABERT-2 y Nucleotide Transformer).
+
+El proceso de escaneo e identificación de tokens consta de dos sub-etapas principales:
+\begin{enumerate}
+    \item \textbf{Entrenamiento del Vocabulario BPE:}
+    Dada una secuencia genómica de entrenamiento, se inicializa el vocabulario $V$ con los nucleótidos base de manera individual: $V = \{A, C, G, T, N\}$. La cadena se representa como una secuencia de caracteres individuales separados por espacios. En cada iteración:
+    \begin{itemize}
+        \item Se calculan las frecuencias de coocurrencia de todos los bigramas (pares de tokens contiguos) adyacentes.
+        \item Se selecciona el par más frecuente $\rho = (t_i, t_{i+1})$.
+        \item Se fusiona $\rho$ en un nuevo token compuesto $t_{nuevo} = t_i \oplus t_{i+1}$ y se añade a $V$.
+        \item Se reemplazan todas las ocurrencias del par en la secuencia.
+    \end{itemize}
+    Este bucle se repite hasta que el vocabulario alcanza un tamaño predefinido $S_{vocab}$ (por ejemplo, $30$ o $50$ tokens en nuestras pruebas), permitiendo al compilador aprender dinámicamente motivos recurrentes o secuencias reguladoras como subpalabras.
+    
+    \item \textbf{Tokenización y Generación de Parches BPE:}
+    Utilizando el diccionario de fusiones aprendido, el Lexer escanea la secuencia de nucleótidos del archivo FASTA y la transforma en una secuencia comprimida de tokens variables, denominados \textit{BPE Patches}. Cada token se encapsula en una estructura \texttt{Token} que contiene:
+    \begin{itemize}
+        \item \textbf{Tipo:} Identificado como \texttt{BPE\_PATCH} para tokens aprendidos o \texttt{UNKNOWN} para caracteres de ruido o anomalías fuera de la gramática.
+        \item \textbf{Valor (Lexema):} La subcadena real de nucleótidos fusionados.
+        \item \textbf{Posición:} El índice de desplazamiento inicial dentro del genoma crudo.
+    \end{itemize}
+\end{enumerate}
+
+Este enfoque permite una reducción drástica de la longitud de la secuencia (hasta de un 90\% para vocabularios óptimos), lo cual acorta el contexto requerido por las arquitecturas de redes neuronales, reduciendo el costo cuadrático de la atención en Transformers y acelerando las operaciones de convolución en paralelo.
+
+\subsection{Fase 2: Análisis Sintáctico (Parser y Construcción del AST)}
+El análisis sintáctico toma el flujo lineal de \textit{BPE Patches} emitido por el Lexer y lo transforma en una estructura de datos jerárquica: el \textbf{Árbol de Sintaxis Abstracta (AST)}. A diferencia de los compiladores tradicionales que utilizan gramáticas libres de contexto (CFG) para evaluar la sintaxis de lenguajes de programación, este Parser impone una \textbf{gramática biológica} estructurada en base a la funcionalidad transcripcional.
+
+La gramática se rige por las señales clásicas de los marcos abiertos de lectura (\textit{Open Reading Frames} u ORFs):
+\begin{itemize}
+    \item \textbf{Señal de Inicio (Start Codon):} Definido gramaticalmente por el codón \texttt{ATG}.
+    \item \textbf{Señal de Fin (Stop Codon):} Definido por cualquiera de los codones de parada: \texttt{TAA}, \texttt{TAG} o \texttt{TGA}.
+\end{itemize}
+
+El Parser implementa un autómata de estados biológicos para segmentar el flujo de tokens. El proceso se formaliza mediante las siguientes reglas sintácticas:
+\begin{enumerate}
+    \item \textbf{Estado Inicial (No Codificante):} Por defecto, el parser comienza acumulando tokens bajo un nodo raíz \texttt{GenomicSequence} en una sub-rama clasificada como \texttt{NonCodingRegion}.
+    
+    \item \textbf{Apertura de Región Codificante:} Si un token entrante contiene la subcadena del codón de inicio (\texttt{ATG}) y el autómata se encuentra en una región no codificante:
+    \begin{itemize}
+        \item Se cierra la \texttt{NonCodingRegion} activa y se añade al árbol.
+        \item Se inicializa un nuevo nodo de tipo \texttt{CodingRegion\_ORF}.
+        \item Se cambia el estado interno a \textit{Codificante} (\texttt{in\_coding\_region = True}) y se añade el token a la lista de hijos del nuevo nodo.
+    \end{itemize}
+    
+    \item \textbf{Cierre de Región Codificante:} Si el parser se encuentra en estado de lectura de una región codificante (\texttt{in\_coding\_region = True}) y detecta un token que contiene alguna de las firmas de parada (\texttt{TAA}, \texttt{TAG} o \texttt{TGA}):
+    \begin{itemize}
+        \item El token se añade a la región codificante actual para capturar el extremo final.
+        \item Se cierra el nodo \texttt{CodingRegion\_ORF} y se anexa al nodo raíz \texttt{GenomicSequence}.
+        \item Se cambia el estado interno a \textit{No Codificante} (\texttt{in\_coding\_region = False}) y se inicializa una nueva \texttt{NonCodingRegion}.
+    \end{itemize}
+    
+    \item \textbf{Paso de Acumulación:} Cualquier token que no desencadene una transición de estado simplemente se anexa al nodo de la región activa.
+\end{enumerate}
+
+\paragraph{Efectos de la Tokenización BPE en la Sintaxis:}
+Un aspecto técnico crítico documentado en la experimentación es el impacto del algoritmo BPE en los límites de los codones. Dado que BPE agrupa caracteres de manera codiciosa basada en la frecuencia local, puede fusionar bases de los codones de inicio o parada con secuencias adyacentes (por ejemplo, fusionando la última base de un codon con las primeras del siguiente, destruyendo la palabra literal \texttt{ATG} y creando subpalabras como \texttt{GAT}). Para contrarrestar este fenómeno y asegurar que la fase sintáctica detecte los marcos correctos, el parser realiza búsquedas de subcadenas (\textit{substring containment}) en lugar de comparaciones literales estrictas, y requiere de secuencias espaciadoras óptimas para aislar los límites funcionales de los genes.
+
+\subsection{Fase 3: Análisis Semántico y Evaluación Funcional Avanzada}
+El AST es recorrido "bottom-up" para validar su coherencia biológica y realizar una poda inteligente de ruido:
+\begin{itemize}
+    \item \textbf{Filtros Base:} Ramas con un alto ratio de variables desconocidas (\texttt{N}) o excesivamente cortas son destruidas.
+    \item \textbf{Evaluación de Homología Local (Smith-Waterman):} La secuencia extraída es vectorizada en NumPy/CuPy (GPU) y comparada contra motivos estructurales objetivo empleando el algoritmo de Smith-Waterman optimizado. Si la similitud local es nula o extremadamente baja (ej. \texttt{score < 4}), la rama entera se asume como "secuencia basura" y es podada del AST.
+    \item \textbf{Alineamiento Global (Needleman-Wunsch):} Adicionalmente, el compilador realiza una evaluación completa de penalización por huecos (\textit{gaps}) calculando el score Needleman-Wunsch, incrustando los resultados en la semántica confirmada del nodo.
+    \item \textbf{Metadatos Intrínsecos:} Se calcula el contenido \%GC de cada región y se anota de manera permanente en el árbol junto a los puntajes de alineamiento previamente mencionados.
+\end{itemize}
+
+\subsection{Fase 4: Generación de Código Intermedio (IR)}
+Una vez el AST está semánticamente saneado, se abandona la abstracción de árbol de texto en favor del álgebra lineal de Deep Learning. 
+El AST se aplana y se traduce en \textbf{Representaciones Intermedias Matemáticas (Tensores IR)}. Cada parche biológico es mapeado a un identificador numérico único (Token ID). Estos arreglos vectoriales multidimensionales actúan como el "bytecode" que alimentará directamente la capa de Embeddings en PyTorch o TensorFlow.
+
+\subsection{Fase 5: Optimización de Código}
+A diferencia de los compiladores clásicos que ejecutan \textit{loop unrolling} o eliminación de código muerto, en esta arquitectura la optimización actúa directamente sobre el Grafo Tensorial (IR). Se implementa la \textbf{Cuantización Neuronal}: los valores continuos de alta resolución matemática (como la métrica GC\% en formato \textit{Float32}) se comprimen escalarmente hacia un espacio discreto de muy bajo peso (enteros \textit{INT8}, entre -128 y 127). Esto reduce drásticamente el uso de VRAM y permite aceleración por hardware (NPU/Edge).
+
+\subsection{Fase 6: Ejecución JIT y Runtime PyTorch (GPU)}
+La fase final no emite ensamblador x86; emite \textbf{Predicciones Biológicas}. Los tensores super-optimizados son transferidos a la VRAM mediante el framework \textbf{PyTorch}.
+Para lograr una inferencia de ultrabaja latencia, el motor de ejecución integra dos optimizaciones de vanguardia (\textit{State-of-the-Art}):
+\begin{itemize}
+    \item \textbf{JIT Compilation (TorchDynamo + Triton):} Empleando la arquitectura de PyTorch 2.X (\texttt{torch.compile}), la red convolucional (CNN) es interceptada y reescrita al vuelo (\textit{Just-in-Time}) fusionando sus operaciones analíticas directamente en kernels nativos de C++ y CUDA.
+    \item \textbf{Automatic Mixed Precision (AMP):} Los tensores ejecutan sus cálculos utilizando precisión matemática mixta dinámica (FP16/BF16), lo cual activa los Tensor Cores del hardware, duplicando el rendimiento (\textit{TFLOPS}) y reduciendo el consumo de memoria VRAM en un 50\%.
+\end{itemize}
+La salida final de esta compilación es el análisis dinámico y en tiempo real de las secuencias: detectando regiones altamente funcionales, genes activos o prediciendo el impacto de mutaciones biológicas con precisión matemática y rendimiento de nivel industrial.
